@@ -13,14 +13,15 @@ This work extends the reference paper *"What Object Should I Use? — Task Drive
 ├── GGNN/
 │   ├── train.py          # Training script — YOLOv8n + MobileCLIP + GGNN
 │   ├── test.py           # Evaluation script — mAP@0.5 on all 14 tasks
-│   └── Notebook.ipynb    # Kaggle notebook with full run
+│   |── Notebook.ipynb    # Kaggle notebook with full run
+│   └── Outputs/
 │
 ├── FiLM/
 │   ├── train.py          # Training script — YOLOv8n + MobileCLIP + FiLM
 │   ├── test.py           # Evaluation script — mAP@0.5 on all 14 tasks
 │   ├── Notebook.ipynb    # Kaggle notebook with full run
 │   └── Outputs/
-│       └── task_visualizations.png   # Detection results on all 14 tasks
+│  
 │
 └── README.md
 ```
