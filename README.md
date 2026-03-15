@@ -66,18 +66,18 @@ Both GGNN and FiLM variants share the same first two stages and differ only in t
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│                  SHARED PIPELINE                     │
-│                                                      │
+│                  SHARED PIPELINE                    │
+│                                                     │
 │  Image ──► YOLOv8n ──► Detected object boxes        │
-│                              │                       │
-│                    Crop each object                  │
-│                              │                       │
-│               MobileCLIP Image Encoder               │
-│               image features [N × 512]               │
-│                              │                       │
-│  Task Text ──► MobileCLIP Text Encoder               │
-│                text embedding [512]                  │
-│                                                      │
+│                              │                      │
+│                    Crop each object                 │
+│                              │                      │
+│               MobileCLIP Image Encoder              │
+│               image features [N × 512]              │
+│                              │                      │
+│  Task Text ──► MobileCLIP Text Encoder              │
+│                text embedding [512]                 │
+│                                                     │
 └──────────────────────┬──────────────────────────────┘
                        │
           ┌────────────┴────────────┐
