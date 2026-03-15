@@ -203,12 +203,71 @@ The original paper's GGNN used ResNet101 features with no language understanding
 
 | Property | Our GGNN | Our FiLM |
 |----------|---------|---------|
-| Reasoning parameters | 854,529 | 690,177 |
-| Iterations at inference | 3 (GRU steps) | 1 (single pass) |
+| mean ap@0.5 | 0.2680 | **0.3015** |
+| Reasoning parameters | 854,529 | **690,177** |
+| Total parameters | 85.82M | **85.66M** |
+| Total latency (GPU) | 100.08 ms | 103.95 ms |
+| FPS (GPU) | 10.0 | 9.6 |
+| Reasoning latency | 2.28 ms | **1.47 ms** |
+| Iterations at inference | 3 (GRU steps) | **1** (single pass) |
 | Scene context | ✅ Explicit (graph) | ✅ Implicit (via CLIP) |
 | FPGA friendliness | ⚠️ GRU state machine | ✅ Pure GEMM + element-wise |
 | Free text input | ✅ | ✅ |
-| mean ap@0.5 | 0.2680 | **0.3015** |
+| GPU memory peak | 813.6 MB | 813.8 MB |
+
+---
+
+## Inference Profiling (Kaggle T4 GPU, N=10 objects)
+
+### Latency Breakdown
+
+| Component | GGNN Mean (ms) | FiLM Mean (ms) | Winner |
+|-----------|---------------|---------------|--------|
+| YOLOv8n Detection | 14.33 | 14.95 | ≈ Tie |
+| MobileCLIP Image Encoder | 70.98 | 75.29 | ≈ Tie |
+| MobileCLIP Text Encoder | 12.49 | 12.25 | ≈ Tie |
+| Reasoning (GGNN/FiLM) | **2.28** | **1.47** | ✅ FiLM (35% faster) |
+| **TOTAL** | **100.08 ms** | **103.95 ms** | ≈ Tie |
+| **FPS** | **10.0** | **9.6** | ≈ Tie |
+
+### Parameter Count
+
+| Component | GGNN | FiLM |
+|-----------|------|------|
+| MobileCLIP (shared) | 84.97M | 84.97M |
+| Reasoning module | 0.85M | **0.69M** |
+| **Total** | **85.82M** | **85.66M** |
+| Reasoning size (MB) | 3.26 MB | **2.63 MB** |
+
+### GPU Memory During Inference
+
+| Metric | GGNN | FiLM |
+|--------|------|------|
+| Before forward | 691.1 MB | 691.3 MB |
+| Peak | 813.6 MB | 813.8 MB |
+| Activations | 122.5 MB | 122.5 MB |
+
+### Key Insight from Profiling
+
+```
+MobileCLIP Image Encoder = BOTTLENECK (≈71% of total latency)
+YOLOv8n                  = 14%
+Reasoning (GGNN or FiLM) = only 1-2%
+
+→ Accelerating MobileCLIP on FPGA gives the biggest speedup
+→ FiLM's simpler reasoning is a bonus — 35% faster than GGNN
+→ Both pipelines have near-identical total latency on GPU
+```
+
+**FPGA acceleration target:**
+
+| Priority | Component | Current latency | Strategy |
+|----------|-----------|----------------|----------|
+| 1 (highest) | MobileCLIP (72%) | ~75 ms | INT8 Systolic Array |
+| 2 | YOLOv8n (14%) | ~15 ms | INT8 Systolic Array |
+| 3 | FiLM reasoning (1.5%) | ~1.5 ms | Already fast, trivial GEMM |
+
+Expected combined speedup on FPGA: **~7-10x** → target latency ~10-15 ms
 
 ---
 
