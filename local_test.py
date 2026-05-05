@@ -32,6 +32,7 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 CONF_THRESH      = 0.2   # YOLO detection threshold
 CLIP_CONF_THRESH = 0.0   # pre-filter before MobileCLIP; 0.0 = encode all detections
+MAX_CROPS        = 0     # cap crops fed to MobileCLIP; 0 = no cap
 DEVICE           = torch.device("cpu")
 
 # ── Task prompts ──────────────────────────────────────────────────────────────
@@ -379,14 +380,16 @@ def run_inference(image_pil, task_id, models, timer):
     if not boxes:
         return []
 
-    # Confidence pre-filter: skip low-conf crops before expensive MobileCLIP.
-    # Keeps only detections above CLIP_CONF_THRESH; falls back to all if none pass.
+    # Confidence pre-filter + max-crop cap before expensive MobileCLIP.
+    # Sort by conf descending so the cap keeps the most confident detections.
+    order = sorted(range(len(confs)), key=lambda i: confs[i], reverse=True)
     if CLIP_CONF_THRESH > 0:
-        keep = [i for i, c in enumerate(confs) if c >= CLIP_CONF_THRESH]
-        if keep:
-            boxes   = [boxes[i]   for i in keep]
-            confs   = [confs[i]   for i in keep]
-            classes = [classes[i] for i in keep]
+        order = [i for i in order if confs[i] >= CLIP_CONF_THRESH] or order
+    if MAX_CROPS > 0:
+        order = order[:MAX_CROPS]
+    boxes   = [boxes[i]   for i in order]
+    confs   = [confs[i]   for i in order]
+    classes = [classes[i] for i in order]
 
     timer.start()
     W, H  = image_pil.size
@@ -454,6 +457,8 @@ def main():
                         help="YOLO confidence threshold (default: 0.2)")
     parser.add_argument("--clip_conf", type=float, default=0.0,
                         help="Pre-filter YOLO crops below this conf before MobileCLIP (default: 0 = off)")
+    parser.add_argument("--max_crops", type=int, default=0,
+                        help="Max crops to encode with MobileCLIP (default: 0 = no cap)")
     args = parser.parse_args()
 
     if args.task.lower() == "all":
@@ -464,8 +469,9 @@ def main():
         except Exception:
             sys.exit("--task must be 1-14 or 'all'")
 
-    global CLIP_CONF_THRESH
+    global CLIP_CONF_THRESH, MAX_CROPS
     CLIP_CONF_THRESH = args.clip_conf
+    MAX_CROPS        = args.max_crops
 
     if args.image:
         image_files = [args.image]
@@ -484,8 +490,10 @@ def main():
     print(f"  Runs/img  : {args.runs}")
     print(f"  YOLO      : FP32 PyTorch")
     print(f"  MobileCLIP: {args.clip.upper()}")
-    clip_filt = f"conf>={args.clip_conf}" if args.clip_conf > 0 else "all detections"
-    print(f"  CLIP crops: {clip_filt}")
+    parts = []
+    if args.clip_conf > 0: parts.append(f"conf>={args.clip_conf}")
+    if args.max_crops > 0: parts.append(f"top-{args.max_crops}")
+    print(f"  CLIP crops: {', '.join(parts) if parts else 'all detections'}")
     print(f"  Output    : {OUTPUT_DIR}")
     print("=" * 55)
 
