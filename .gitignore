@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Model weights & ONNX caches (too large for git)
+*.pt
+*.pth
+*.onnx
+*.onnx.data
+
+# Test images & outputs (not tracked)
+test_images/
+readme.txt
+
+# Claude memory
+.claude/
