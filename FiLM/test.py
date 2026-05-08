@@ -37,8 +37,8 @@ except ImportError:
 # ─── Paths ────────────────────────────────────────────────────────────────────
 VAL_IMAGES_DIR  = "/kaggle/input/datasets/yashfinulhoque/coco-dataset-2014/val2014/val2014"
 ANNOTATIONS_DIR = "/kaggle/input/datasets/dpheshanranasinghe/coco-tasks-annotations"
-MODEL_PATH      = "/kaggle/working/checkpoints_film/film_final.pth"
-OUTPUT_DIR      = "/kaggle/working/test_outputs_film"
+MODEL_PATH      = "/kaggle/working/checkpoints_film_convnext/film_final.pth"
+OUTPUT_DIR      = "/kaggle/working/test_outputs_film_convnext"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # ─── Task prompts ─────────────────────────────────────────────────────────────
@@ -110,12 +110,12 @@ class FiLMScorer(nn.Module):
 # ═══════════════════════════════════════════════════════════════════════════════
 # LOAD MODELS
 # ═══════════════════════════════════════════════════════════════════════════════
-print("Loading YOLO + MobileCLIP ...")
+print("Loading YOLO + ConvNeXt-Base CLIP ...")
 yolo_model = YOLO("yolov8n.pt")
 
 clip_model, _, clip_preprocess = open_clip.create_model_and_transforms(
-    "MobileCLIP-S1", pretrained="datacompdr")
-clip_tokenizer = open_clip.get_tokenizer("MobileCLIP-S1")
+    "convnext_base", pretrained="laion400m_s13b_b51k")
+clip_tokenizer = open_clip.get_tokenizer("convnext_base")
 clip_model.eval().to(DEVICE)
 
 print("Pre-encoding task prompts ...")

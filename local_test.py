@@ -1,13 +1,13 @@
 """
 local_test.py — FiLM pipeline local CPU benchmark
-Pipeline: YOLOv8n (FP32) + MobileCLIP-S1 + FiLM
+Pipeline: YOLOv8n (FP32) + ConvNeXt-Base CLIP + FiLM
 
 Runs on all images in test_images/, outputs annotated results to test_images/outputs/.
 Times each pipeline stage independently.
 
 Usage:
     python local_test.py                       # FP32 baseline, task 10, all images
-    python local_test.py --clip int8           # static INT8 MobileCLIP (ONNX Runtime)
+    python local_test.py --clip int8           # static INT8 ConvNeXt CLIP (ONNX Runtime)
     python local_test.py --task 2              # change task
     python local_test.py --task all            # all 14 tasks
     python local_test.py --runs 5             # more runs for stable averages
@@ -25,14 +25,14 @@ ROOT            = os.path.dirname(os.path.abspath(__file__))
 FILM_WEIGHTS    = os.path.join(ROOT, "FiLM", "Outputs", "film_final.pth")
 TEST_IMAGES     = os.path.join(ROOT, "test_images")
 OUTPUT_DIR      = os.path.join(TEST_IMAGES, "outputs")
-CLIP_FP32_ONNX  = os.path.join(ROOT, "mobileclip_fp32.onnx")
-CLIP_PREP_ONNX  = os.path.join(ROOT, "mobileclip_prep.onnx")
-CLIP_INT8_ONNX  = os.path.join(ROOT, "mobileclip_int8.onnx")
+CLIP_FP32_ONNX  = os.path.join(ROOT, "convnext_fp32.onnx")
+CLIP_PREP_ONNX  = os.path.join(ROOT, "convnext_prep.onnx")
+CLIP_INT8_ONNX  = os.path.join(ROOT, "convnext_int8.onnx")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 CONF_THRESH      = 0.2   # YOLO detection threshold
-CLIP_CONF_THRESH = 0.0   # pre-filter before MobileCLIP; 0.0 = encode all detections
-MAX_CROPS        = 0     # cap crops fed to MobileCLIP; 0 = no cap
+CLIP_CONF_THRESH = 0.0   # pre-filter before ConvNeXt CLIP; 0.0 = encode all detections
+MAX_CROPS        = 0     # cap crops fed to ConvNeXt CLIP; 0 = no cap
 DEVICE           = torch.device("cpu")
 
 # ── Task prompts ──────────────────────────────────────────────────────────────
@@ -100,7 +100,7 @@ class CLIPVisualWrapper(nn.Module):
 
 
 # ── Calibration reader for static INT8 ───────────────────────────────────────
-class MobileCLIPCalibReader:
+class CLIPCalibReader:
     """
     Feeds full images + 5 grid crops per image as calibration samples.
     Captures a diverse range of activation distributions without needing COCO.
@@ -148,10 +148,10 @@ def _is_valid_onnx(path, min_mb=5.0):
     return os.path.exists(path) and os.path.getsize(path) > min_mb * 1e6
 
 
-def prepare_mobileclip_int8(clip_model, clip_preprocess):
+def prepare_convnext_int8(clip_model, clip_preprocess):
     """
-    1. Export visual encoder to FP32 ONNX.
-    2. Consolidate external weight file (PyTorch 2.11 dynamo exporter quirk).
+    1. Export ConvNeXt visual encoder to FP32 ONNX.
+    2. Consolidate external weight file if needed.
     3. Run quant_pre_process for shape inference.
     4. Static INT8 calibration using test_images/ crops.
     Cached — only runs once. Returns path to INT8 ONNX.
@@ -162,7 +162,7 @@ def prepare_mobileclip_int8(clip_model, clip_preprocess):
 
     if _is_valid_onnx(CLIP_INT8_ONNX):
         mb = os.path.getsize(CLIP_INT8_ONNX) / 1e6
-        print(f"  Using cached INT8 MobileCLIP ({mb:.1f} MB)")
+        print(f"  Using cached INT8 ConvNeXt CLIP ({mb:.1f} MB)")
         return CLIP_INT8_ONNX
 
     # ── Step 1: Export FP32 ONNX ────────────────────────────────────────────
@@ -171,7 +171,7 @@ def prepare_mobileclip_int8(clip_model, clip_preprocess):
             if os.path.exists(stale):
                 os.remove(stale)
 
-        print("  Exporting MobileCLIP visual encoder → FP32 ONNX ...")
+        print("  Exporting ConvNeXt-Base visual encoder → FP32 ONNX ...")
         _dummy   = clip_preprocess(Image.fromarray(
             np.zeros((256, 256, 3), dtype=np.uint8)))
         _, H, W  = _dummy.shape
@@ -224,7 +224,7 @@ def prepare_mobileclip_int8(clip_model, clip_preprocess):
                                        providers=["CPUExecutionProvider"])
     input_name  = _sess.get_inputs()[0].name
     del _sess
-    calib       = MobileCLIPCalibReader(TEST_IMAGES, clip_preprocess, input_name)
+    calib       = CLIPCalibReader(TEST_IMAGES, clip_preprocess, input_name)
 
     if not calib.data:
         sys.exit("  No images in test_images/ for calibration.")
@@ -232,16 +232,16 @@ def prepare_mobileclip_int8(clip_model, clip_preprocess):
     # ── Step 4: Static INT8 quantization ─────────────────────────────────────
     # QOperator format fuses Q/DQ into QLinearConv/QLinearMatMul — faster than
     # QDQ on x86 CPUs because the quantize/dequantize overhead is eliminated.
-    # per_channel=False: avoids "Axis 1 out-of-range" on rank-1 layer-scale
-    # weights in FastViT (rank-1 tensors can't be per-channel quantized).
-    print("  Quantizing to static INT8 (QOperator format, per-tensor) ...")
+    # per_channel=True is safe for ConvNeXt — no rank-1 layer-scale restriction
+    # unlike FastViT. Per-channel gives better accuracy than per-tensor.
+    print("  Quantizing to static INT8 (QOperator format, per-channel) ...")
     try:
         quantize_static(
             source_for_quant, CLIP_INT8_ONNX, calib,
             weight_type=QuantType.QInt8,
             activation_type=QuantType.QUInt8,
             quant_format=QuantFormat.QOperator,
-            per_channel=False,
+            per_channel=True,
         )
         method = "static INT8 QOperator"
     except Exception as e:
@@ -302,10 +302,10 @@ def load_models(clip_mode="fp32"):
     print("\nLoading YOLOv8n FP32 ...")
     yolo = YOLO("yolov8n.pt")
 
-    print("Loading MobileCLIP-S1 ...")
+    print("Loading ConvNeXt-Base CLIP ...")
     clip_model, _, clip_preprocess = open_clip.create_model_and_transforms(
-        "MobileCLIP-S1", pretrained="datacompdr")
-    clip_tokenizer = open_clip.get_tokenizer("MobileCLIP-S1")
+        "convnext_base", pretrained="laion400m_s13b_b51k")
+    clip_tokenizer = open_clip.get_tokenizer("convnext_base")
     clip_model.eval().to(DEVICE)
 
     print("Pre-encoding task text features ...")
@@ -318,8 +318,8 @@ def load_models(clip_mode="fp32"):
             task_text_features[tid] = f.squeeze(0)
 
     if clip_mode == "int8":
-        print("\nPreparing INT8 MobileCLIP (first run exports + quantizes) ...")
-        int8_path    = prepare_mobileclip_int8(clip_model, clip_preprocess)
+        print("\nPreparing INT8 ConvNeXt CLIP (first run exports + quantizes) ...")
+        int8_path    = prepare_convnext_int8(clip_model, clip_preprocess)
         clip_encoder = ONNXClipEncoder(int8_path)
     else:
         clip_encoder = clip_model
@@ -351,7 +351,7 @@ class Timer:
         return sum(vals) / len(vals) if vals else 0.0
 
     def print_table(self):
-        stages = ["YOLO detection", "MobileCLIP image", "MobileCLIP text", "FiLM reasoning"]
+        stages = ["YOLO detection", "ConvNeXt image", "ConvNeXt text", "FiLM reasoning"]
         total  = sum(self.mean(s) for s in stages)
         print(f"\n  {'Stage':<22} {'Mean (ms)':>10}  {'%':>4}")
         print(f"  {'-'*42}")
@@ -403,11 +403,11 @@ def run_inference(image_pil, task_id, models, timer):
     img_feats    = clip_encoder.encode_image(crops_tensor)
     if not isinstance(clip_encoder, ONNXClipEncoder):
         img_feats = img_feats / img_feats.norm(dim=-1, keepdim=True)
-    timer.stop("MobileCLIP image")
+    timer.stop("ConvNeXt image")
 
     timer.start()
     text_feat = task_text_features[task_id]
-    timer.stop("MobileCLIP text")
+    timer.stop("ConvNeXt text")
 
     timer.start()
     confs_t = torch.tensor(confs, dtype=torch.float32).to(DEVICE)
@@ -489,7 +489,7 @@ def main():
     print(f"  Tasks     : {task_ids}")
     print(f"  Runs/img  : {args.runs}")
     print(f"  YOLO      : FP32 PyTorch")
-    print(f"  MobileCLIP: {args.clip.upper()}")
+    print(f"  ConvNeXt  : {args.clip.upper()}")
     parts = []
     if args.clip_conf > 0: parts.append(f"conf>={args.clip_conf}")
     if args.max_crops > 0: parts.append(f"top-{args.max_crops}")
@@ -525,10 +525,10 @@ def main():
                 print("  Best : no objects detected")
             print(f"  Saved: {draw_and_save(image_pil, predictions, task_id, image_name)}")
 
-    stages     = ["YOLO detection", "MobileCLIP image", "MobileCLIP text", "FiLM reasoning"]
+    stages     = ["YOLO detection", "ConvNeXt image", "ConvNeXt text", "FiLM reasoning"]
     total_mean = sum(global_timer.mean(s) for s in stages)
     print("\n" + "=" * 55)
-    print(f"  GLOBAL AVERAGE — YOLO FP32 + MobileCLIP {args.clip.upper()}")
+    print(f"  GLOBAL AVERAGE — YOLO FP32 + ConvNeXt-Base CLIP {args.clip.upper()}")
     print("=" * 55)
     print(f"  {'Stage':<22} {'Mean (ms)':>10}  {'%':>4}")
     print(f"  {'-'*42}")
