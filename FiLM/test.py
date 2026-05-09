@@ -9,14 +9,31 @@ Kaggle usage:
     %run /kaggle/input/.../test_film.py
 """
 
-import os, json, io
+import os, json, io, sys, subprocess
 import numpy as np
-import torch
-import torch.nn as nn
 from collections import defaultdict
 from contextlib import redirect_stdout
 from PIL import Image, ImageDraw
 from tqdm import tqdm
+
+import torch
+if torch.cuda.is_available():
+    _cap = torch.cuda.get_device_capability()
+    _sm  = _cap[0] * 10 + _cap[1]
+    _supported = {int(x.replace("sm_","")) for x in torch.cuda.get_arch_list()
+                  if x.startswith("sm_")}
+    if _sm not in _supported:
+        print(f"\nGPU sm_{_sm} ({torch.cuda.get_device_name(0)}) not supported.")
+        print("Reinstalling torch 2.3.1 (supports sm_60/P100)...")
+        subprocess.check_call([
+            sys.executable, "-m", "pip", "install",
+            "torch==2.3.1", "torchvision==0.18.1",
+            "--index-url", "https://download.pytorch.org/whl/cu121", "-q"
+        ])
+        print("Done. RESTART THE KERNEL, then re-run.\n")
+        sys.exit(0)
+
+import torch.nn as nn
 
 try:
     import open_clip
