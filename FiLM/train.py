@@ -27,7 +27,12 @@ from tqdm import tqdm
 try:
     import open_clip
 except ImportError:
-    os.system("pip install open-clip-torch -q"); import open_clip
+    # --no-deps prevents open-clip-torch from upgrading torch/torchvision,
+    # which would swap in CUDA wheels built for a different sm_* and cause
+    # "no kernel image available" on Kaggle's T4 (sm_75).
+    os.system("pip install open-clip-torch --no-deps -q")
+    os.system("pip install timm huggingface_hub ftfy regex -q")
+    import open_clip
 
 try:
     from ultralytics import YOLO

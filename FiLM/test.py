@@ -21,7 +21,9 @@ from tqdm import tqdm
 try:
     import open_clip
 except ImportError:
-    os.system("pip install open-clip-torch -q"); import open_clip
+    os.system("pip install open-clip-torch --no-deps -q")
+    os.system("pip install timm huggingface_hub ftfy regex -q")
+    import open_clip
 try:
     from ultralytics import YOLO
 except ImportError:
