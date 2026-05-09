@@ -15,52 +15,16 @@ Kaggle usage:
     %run /kaggle/input/.../train_film.py
 """
 
-import os, json, random, sys, subprocess
+import os, json, random
 from collections import defaultdict
 import numpy as np
-
-# ── GPU / PyTorch compatibility guard ─────────────────────────────────────────
-# PyTorch ≥ 2.4 dropped sm_60 (P100/Pascal) support.
-# If Kaggle assigns a P100, we must reinstall torch 2.3.x first.
-# This check exits with instructions rather than crashing mid-training.
 import torch
-if torch.cuda.is_available():
-    _cap = torch.cuda.get_device_capability()
-    _sm  = _cap[0] * 10 + _cap[1]
-    _supported = {int(x.replace("sm_","")) for x in torch.cuda.get_arch_list()
-                  if x.startswith("sm_")}
-    if _sm not in _supported:
-        print(f"\n{'='*65}")
-        print(f"GPU sm_{_sm} ({torch.cuda.get_device_name(0)}) is NOT supported")
-        print(f"by this PyTorch (supports: {sorted(_supported)})")
-        print("Reinstalling torch 2.3.1 (last release with sm_60/P100 support)...")
-        print(f"{'='*65}\n")
-        subprocess.check_call([
-            sys.executable, "-m", "pip", "install",
-            "torch==2.3.1", "torchvision==0.18.1",
-            "--index-url", "https://download.pytorch.org/whl/cu121", "-q"
-        ])
-        print("\nDone. RESTART THE KERNEL, then re-run this script.\n")
-        sys.exit(0)
-
 import torch.nn as nn
 import torch.optim as optim
 from PIL import Image
 from tqdm import tqdm
-
-try:
-    import open_clip
-except ImportError:
-    # --no-deps prevents upgrading torch/torchvision to a wheel for a
-    # different sm_* target; install open_clip's non-torch deps manually.
-    os.system("pip install open-clip-torch --no-deps -q")
-    os.system("pip install timm huggingface_hub ftfy regex -q")
-    import open_clip
-
-try:
-    from ultralytics import YOLO
-except ImportError:
-    os.system("pip install ultralytics -q"); from ultralytics import YOLO
+import open_clip
+from ultralytics import YOLO
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 TRAIN_IMAGES_DIR = "/kaggle/input/datasets/yashfinulhoque/coco-dataset-2014/train2014/train2014"

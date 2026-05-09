@@ -9,49 +9,18 @@ Kaggle usage:
     %run /kaggle/input/.../test_film.py
 """
 
-import os, json, io, sys, subprocess
+import os, json, io
 import numpy as np
 from collections import defaultdict
 from contextlib import redirect_stdout
 from PIL import Image, ImageDraw
 from tqdm import tqdm
-
 import torch
-if torch.cuda.is_available():
-    _cap = torch.cuda.get_device_capability()
-    _sm  = _cap[0] * 10 + _cap[1]
-    _supported = {int(x.replace("sm_","")) for x in torch.cuda.get_arch_list()
-                  if x.startswith("sm_")}
-    if _sm not in _supported:
-        print(f"\nGPU sm_{_sm} ({torch.cuda.get_device_name(0)}) not supported.")
-        print("Reinstalling torch 2.3.1 (supports sm_60/P100)...")
-        subprocess.check_call([
-            sys.executable, "-m", "pip", "install",
-            "torch==2.3.1", "torchvision==0.18.1",
-            "--index-url", "https://download.pytorch.org/whl/cu121", "-q"
-        ])
-        print("Done. RESTART THE KERNEL, then re-run.\n")
-        sys.exit(0)
-
 import torch.nn as nn
-
-try:
-    import open_clip
-except ImportError:
-    os.system("pip install open-clip-torch --no-deps -q")
-    os.system("pip install timm huggingface_hub ftfy regex -q")
-    import open_clip
-try:
-    from ultralytics import YOLO
-except ImportError:
-    os.system("pip install ultralytics -q"); from ultralytics import YOLO
-try:
-    from pycocotools.coco import COCO
-    from pycocotools.cocoeval import COCOeval
-except ImportError:
-    os.system("pip install pycocotools -q")
-    from pycocotools.coco import COCO
-    from pycocotools.cocoeval import COCOeval
+import open_clip
+from ultralytics import YOLO
+from pycocotools.coco import COCO
+from pycocotools.cocoeval import COCOeval
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 VAL_IMAGES_DIR  = "/kaggle/input/datasets/yashfinulhoque/coco-dataset-2014/val2014/val2014"
