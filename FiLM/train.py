@@ -37,7 +37,7 @@ except ImportError:
 # ─── Paths ────────────────────────────────────────────────────────────────────
 TRAIN_IMAGES_DIR = "/kaggle/input/datasets/yashfinulhoque/coco-dataset-2014/train2014/train2014"
 ANNOTATIONS_DIR  = "/kaggle/input/datasets/dpheshanranasinghe/coco-tasks-annotations"
-SAVE_DIR         = "/kaggle/working/checkpoints_film"
+SAVE_DIR         = "/kaggle/working/checkpoints_film_mclip2s0"
 os.makedirs(SAVE_DIR, exist_ok=True)
 
 # ─── Task prompts ─────────────────────────────────────────────────────────────
@@ -74,10 +74,10 @@ print(f"Device: {DEVICE}")
 # ═══════════════════════════════════════════════════════════════════════════════
 # 1.  LOAD MODELS
 # ═══════════════════════════════════════════════════════════════════════════════
-print("Loading MobileCLIP ...")
+print("Loading MobileCLIP2-S0 ...")
 clip_model, _, clip_preprocess = open_clip.create_model_and_transforms(
-    "MobileCLIP-S1", pretrained="datacompdr")
-clip_tokenizer = open_clip.get_tokenizer("MobileCLIP-S1")
+    "MobileCLIP2-S0", pretrained="dfndr2b")
+clip_tokenizer = open_clip.get_tokenizer("MobileCLIP2-S0")
 clip_model.eval().to(DEVICE)
 
 print("Pre-encoding task prompts ...")
