@@ -23,11 +23,42 @@ from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
-VAL_IMAGES_DIR  = "/kaggle/input/datasets/yashfinulhoque/coco-dataset-2014/val2014/val2014"
-ANNOTATIONS_DIR = "/kaggle/input/datasets/dpheshanranasinghe/coco-tasks-annotations"
+_ANNOTATIONS_DEST = "/kaggle/working/coco-tasks-annotations"
+
+def _find_dir(sentinel_file, *search_roots):
+    """Walk each root in order to locate a directory containing sentinel_file."""
+    for search_root in search_roots:
+        for root, _, files in os.walk(search_root):
+            if sentinel_file in files:
+                return root
+    return None
+
+# Check /kaggle/input first (user-added dataset), then setup.py download location
+_ann_dir = _find_dir("task_1_test.json", "/kaggle/input", _ANNOTATIONS_DEST)
+if _ann_dir is None:
+    raise FileNotFoundError(
+        "Cannot find task_1_test.json under /kaggle/input or "
+        f"{_ANNOTATIONS_DEST}. Run setup.py first.")
+
+# Check for a specific known image, then fall back to any COCO_val2014_ file
+_img_dir = _find_dir("COCO_val2014_000000000042.jpg", "/kaggle/input")
+if _img_dir is None:
+    for root, _, files in os.walk("/kaggle/input"):
+        if any(f.startswith("COCO_val2014_") for f in files):
+            _img_dir = root
+            break
+if _img_dir is None:
+    raise FileNotFoundError(
+        "Cannot find COCO val2014 images under /kaggle/input. "
+        "Add a dataset containing COCO_val2014_*.jpg images to this notebook.")
+
+VAL_IMAGES_DIR  = _img_dir
+ANNOTATIONS_DIR = _ann_dir
 MODEL_PATH      = "/kaggle/working/checkpoints_film_mclip2s0/film_final.pth"
 OUTPUT_DIR      = "/kaggle/working/test_outputs_film_mclip2s0"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+print(f"Annotations: {ANNOTATIONS_DIR}")
+print(f"Val images : {VAL_IMAGES_DIR}")
 
 # ─── Task prompts ─────────────────────────────────────────────────────────────
 TASK_PROMPTS = {
