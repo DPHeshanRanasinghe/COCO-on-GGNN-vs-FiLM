@@ -181,6 +181,7 @@ class FiLMScorer(nn.Module):
 # ═══════════════════════════════════════════════════════════════════════════════
 print("Loading YOLO + MobileCLIP2-S0 ...")
 yolo_model = YOLO("yolov8n.pt")
+yolo_model.to(DEVICE)
 
 clip_model, _, clip_preprocess = open_clip.create_model_and_transforms(
     "MobileCLIP2-S0", pretrained="dfndr2b")
