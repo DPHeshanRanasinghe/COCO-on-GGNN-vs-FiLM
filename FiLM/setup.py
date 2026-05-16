@@ -31,47 +31,58 @@ def _is_importable(*import_names):
     return all(importlib.util.find_spec(n) is not None for n in import_names)
 
 def _find_file(sentinel, *roots, max_depth=6):
-    """Walk directory tree by folder names only; check sentinel with os.path.exists."""
+    """Traverse folder names only; skip any dir with too many entries (image dirs)."""
+    SKIP_THRESHOLD = 500  # annotation dirs have ~30 files; COCO image dirs have 80K+
     def _walk(dirpath, depth):
-        if os.path.exists(os.path.join(dirpath, sentinel)):
+        if os.path.isfile(os.path.join(dirpath, sentinel)):
             return dirpath
-        if depth >= max_depth:
+        if depth == 0:
             return None
+        subdirs = []
+        count   = 0
         try:
-            subdirs = [e.path for e in os.scandir(dirpath) if e.is_dir(follow_symlinks=False)]
-        except PermissionError:
+            with os.scandir(dirpath) as it:
+                for e in it:
+                    count += 1
+                    if count > SKIP_THRESHOLD:
+                        return None  # too many entries — image dir, skip
+                    if e.is_dir(follow_symlinks=False):
+                        subdirs.append(e.path)
+        except OSError:
             return None
         for sub in subdirs:
-            result = _walk(sub, depth + 1)
+            result = _walk(sub, depth - 1)
             if result:
                 return result
         return None
     for root in roots:
-        result = _walk(root, 0)
+        result = _walk(root, max_depth)
         if result:
             return result
     return None
 
 def _find_coco_images(prefix, *roots, max_depth=6):
-    """Walk directory tree; stop at first directory containing a file with prefix."""
+    """Stop at first directory containing a file starting with prefix."""
     def _walk(dirpath, depth):
+        subdirs = []
         try:
-            entries  = list(os.scandir(dirpath))
-        except PermissionError:
+            with os.scandir(dirpath) as it:
+                for e in it:
+                    if e.is_file(follow_symlinks=False) and e.name.startswith(prefix):
+                        return dirpath  # first match — done
+                    if e.is_dir(follow_symlinks=False):
+                        subdirs.append(e.path)
+        except OSError:
             return None
-        for e in entries:
-            if e.is_file(follow_symlinks=False) and e.name.startswith(prefix):
-                return dirpath
-        if depth >= max_depth:
+        if depth == 0:
             return None
-        for e in entries:
-            if e.is_dir(follow_symlinks=False):
-                result = _walk(e.path, depth + 1)
-                if result:
-                    return result
+        for sub in subdirs:
+            result = _walk(sub, depth - 1)
+            if result:
+                return result
         return None
     for root in roots:
-        result = _walk(root, 0)
+        result = _walk(root, max_depth)
         if result:
             return result
     return None

@@ -44,6 +44,33 @@ def _find_dir(sentinel_file, *search_roots, max_depth=6):
             return result
     return None
 
+def _find_prefix_file(prefix, *roots, max_depth=6, suffix=None):
+    """Find first directory containing any file whose name starts with prefix (and optionally ends with suffix)."""
+    def _walk(dirpath, depth):
+        subdirs = []
+        try:
+            with os.scandir(dirpath) as it:
+                for e in it:
+                    if e.is_file(follow_symlinks=False) and e.name.startswith(prefix):
+                        if suffix is None or e.name.endswith(suffix):
+                            return dirpath
+                    if e.is_dir(follow_symlinks=False):
+                        subdirs.append(e.path)
+        except OSError:
+            return None
+        if depth == 0:
+            return None
+        for sub in subdirs:
+            result = _walk(sub, depth - 1)
+            if result:
+                return result
+        return None
+    for root in roots:
+        result = _walk(root, max_depth)
+        if result:
+            return result
+    return None
+
 _ann_dir = _find_dir("task_1_test.json", "/kaggle/input")
 if _ann_dir is None:
     raise FileNotFoundError(
@@ -53,10 +80,7 @@ if _ann_dir is None:
 # Check for a specific known image, then fall back to any COCO_val2014_ file
 _img_dir = _find_dir("COCO_val2014_000000000042.jpg", "/kaggle/input")
 if _img_dir is None:
-    for root, _, files in os.walk("/kaggle/input"):
-        if any(f.startswith("COCO_val2014_") for f in files):
-            _img_dir = root
-            break
+    _img_dir = _find_prefix_file("COCO_val2014_", "/kaggle/input")
 if _img_dir is None:
     raise FileNotFoundError(
         "Cannot find COCO val2014 images under /kaggle/input. "
@@ -71,14 +95,7 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 _model_dir = _find_dir("film_final.pth", "/kaggle/working", "/kaggle/input")
 if _model_dir is None:
     # Try any epoch checkpoint
-    for _root in ("/kaggle/working", "/kaggle/input"):
-        for _dirpath, _, _files in os.walk(_root):
-            _ckpts = sorted(f for f in _files if f.startswith("film_epoch") and f.endswith(".pth"))
-            if _ckpts:
-                _model_dir = _dirpath
-                break
-        if _model_dir:
-            break
+    _model_dir = _find_prefix_file("film_epoch", "/kaggle/working", "/kaggle/input", suffix=".pth")
 if _model_dir is None:
     raise FileNotFoundError(
         "Cannot find film_final.pth or film_epochN.pth under /kaggle/working or /kaggle/input. "
