@@ -92,14 +92,15 @@ OUTPUT_DIR      = "/kaggle/working/test_outputs_film_mclip2s0"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # Find model checkpoint: prefer film_final.pth, fall back to latest epoch checkpoint
-_model_dir = _find_dir("film_final.pth", "/kaggle/working", "/kaggle/input")
-if _model_dir is None:
-    # Try any epoch checkpoint
-    _model_dir = _find_prefix_file("film_epoch", "/kaggle/working", "/kaggle/input", suffix=".pth")
-if _model_dir is None:
-    raise FileNotFoundError(
-        "Cannot find film_final.pth or film_epochN.pth under /kaggle/working or /kaggle/input. "
-        "Save the training output as a Kaggle dataset and add it to this notebook.")
+# _model_dir = _find_dir("film_final.pth", "/kaggle/working", "/kaggle/input")
+# if _model_dir is None:
+#     # Try any epoch checkpoint
+#     _model_dir = _find_prefix_file("film_epoch", "/kaggle/working", "/kaggle/input", suffix=".pth")
+# if _model_dir is None:
+#     raise FileNotFoundError(
+#         "Cannot find film_final.pth or film_epochN.pth under /kaggle/working or /kaggle/input. "
+#         "Save the training output as a Kaggle dataset and add it to this notebook.")
+_model_dir="/kaggle/input/notebooks/sasithinduwara/dvcon-mclip22/checkpoints_film_mclip2s0/film_final.pth"
 
 _ckpt_name = "film_final.pth" if os.path.exists(os.path.join(_model_dir, "film_final.pth")) \
              else sorted(f for f in os.listdir(_model_dir) if f.startswith("film_epoch")
