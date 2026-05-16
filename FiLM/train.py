@@ -27,13 +27,24 @@ from ultralytics import YOLO
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 def _find_dir(sentinel_file, *search_roots, max_depth=6):
-    for search_root in search_roots:
-        base = search_root.count(os.sep)
-        for dirpath, dirs, files in os.walk(search_root):
-            if sentinel_file in files:
-                return dirpath
-            if dirpath.count(os.sep) - base >= max_depth:
-                dirs.clear()
+    def _walk(dirpath, depth):
+        if os.path.exists(os.path.join(dirpath, sentinel_file)):
+            return dirpath
+        if depth >= max_depth:
+            return None
+        try:
+            subdirs = [e.path for e in os.scandir(dirpath) if e.is_dir(follow_symlinks=False)]
+        except PermissionError:
+            return None
+        for sub in subdirs:
+            result = _walk(sub, depth + 1)
+            if result:
+                return result
+        return None
+    for root in search_roots:
+        result = _walk(root, 0)
+        if result:
+            return result
     return None
 
 _ann_dir = _find_dir("task_1_train.json", "/kaggle/input")

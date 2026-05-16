@@ -31,23 +31,49 @@ def _is_importable(*import_names):
     return all(importlib.util.find_spec(n) is not None for n in import_names)
 
 def _find_file(sentinel, *roots, max_depth=6):
+    """Walk directory tree by folder names only; check sentinel with os.path.exists."""
+    def _walk(dirpath, depth):
+        if os.path.exists(os.path.join(dirpath, sentinel)):
+            return dirpath
+        if depth >= max_depth:
+            return None
+        try:
+            subdirs = [e.path for e in os.scandir(dirpath) if e.is_dir(follow_symlinks=False)]
+        except PermissionError:
+            return None
+        for sub in subdirs:
+            result = _walk(sub, depth + 1)
+            if result:
+                return result
+        return None
     for root in roots:
-        base = root.count(os.sep)
-        for dirpath, dirs, files in os.walk(root):
-            if sentinel in files:
-                return dirpath
-            if dirpath.count(os.sep) - base >= max_depth:
-                dirs.clear()
+        result = _walk(root, 0)
+        if result:
+            return result
     return None
 
 def _find_coco_images(prefix, *roots, max_depth=6):
-    for root in roots:
-        base = root.count(os.sep)
-        for dirpath, dirs, files in os.walk(root):
-            if any(f.startswith(prefix) for f in files):
+    """Walk directory tree; stop at first directory containing a file with prefix."""
+    def _walk(dirpath, depth):
+        try:
+            entries  = list(os.scandir(dirpath))
+        except PermissionError:
+            return None
+        for e in entries:
+            if e.is_file(follow_symlinks=False) and e.name.startswith(prefix):
                 return dirpath
-            if dirpath.count(os.sep) - base >= max_depth:
-                dirs.clear()
+        if depth >= max_depth:
+            return None
+        for e in entries:
+            if e.is_dir(follow_symlinks=False):
+                result = _walk(e.path, depth + 1)
+                if result:
+                    return result
+        return None
+    for root in roots:
+        result = _walk(root, 0)
+        if result:
+            return result
     return None
 
 print("=" * 60)
