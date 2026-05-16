@@ -14,10 +14,7 @@ import os
 import subprocess
 import sys
 
-TORCH_INDEX        = "https://download.pytorch.org/whl/cu121"
-ANNOTATIONS_GITHUB = "https://github.com/coco-tasks/dataset.git"
-ANNOTATIONS_BRANCH = "cvpr2019"
-ANNOTATIONS_DEST   = "/kaggle/working/coco-tasks-annotations"
+TORCH_INDEX = "https://download.pytorch.org/whl/cu121"
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 def run(cmd):
@@ -94,46 +91,13 @@ else:
 print("\n[4/4] Dataset setup ...")
 
 # Annotations
-ann_dir = _find_file("task_1_train.json", "/kaggle/input", ANNOTATIONS_DEST)
+ann_dir = _find_file("task_1_train.json", "/kaggle/input")
 
 if ann_dir is not None:
     print(f"  Annotations found       → {ann_dir}")
 else:
-    dest_exists = os.path.isdir(ANNOTATIONS_DEST)
-    if dest_exists:
-        print("  Repo exists but files missing — running lfs pull ...")
-        try:
-            run(["git", "-C", ANNOTATIONS_DEST, "lfs", "pull"])
-            ann_dir = _find_file("task_1_train.json", ANNOTATIONS_DEST)
-            if ann_dir:
-                print(f"  Annotations ready       → {ann_dir}")
-            else:
-                print("  ERROR: lfs pull did not resolve annotation files.")
-        except subprocess.CalledProcessError as e:
-            print(f"  ERROR: git lfs pull failed ({e}).")
-    else:
-        print("  Annotations not found — cloning from GitHub ...")
-        try:
-            run(["git", "lfs", "install", "--skip-repo"])
-            run(["git", "clone", "-b", ANNOTATIONS_BRANCH, "--depth", "1",
-                 ANNOTATIONS_GITHUB, ANNOTATIONS_DEST])
-            ann_dir = _find_file("task_1_train.json", ANNOTATIONS_DEST)
-            if ann_dir:
-                print(f"  Annotations downloaded  → {ann_dir}")
-            else:
-                try:
-                    run(["git", "-C", ANNOTATIONS_DEST, "lfs", "pull"])
-                    ann_dir = _find_file("task_1_train.json", ANNOTATIONS_DEST)
-                    if ann_dir:
-                        print(f"  Annotations ready       → {ann_dir}")
-                    else:
-                        print("  ERROR: lfs pull did not resolve annotation files.")
-                except subprocess.CalledProcessError:
-                    print("  ERROR: git lfs pull failed.")
-        except subprocess.CalledProcessError as e:
-            print(f"  ERROR: Could not clone annotations ({e}).")
-            print("  Add the coco-tasks-annotations dataset to this notebook, OR")
-            print(f"  run: git clone -b {ANNOTATIONS_BRANCH} {ANNOTATIONS_GITHUB}")
+    print("  ERROR: COCO-Tasks annotations not found.")
+    print("  Add the 'sasithinduwara/coco-tasks-annotations' dataset to this notebook via + Add Data.")
 
 if ann_dir:
     missing_train = [f"task_{t}_train.json" for t in range(1, 15)

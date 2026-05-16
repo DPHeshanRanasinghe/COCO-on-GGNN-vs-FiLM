@@ -26,8 +26,6 @@ import open_clip
 from ultralytics import YOLO
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
-_ANNOTATIONS_DEST = "/kaggle/working/coco-tasks-annotations"
-
 def _find_dir(sentinel_file, *search_roots):
     """Walk each root in order to locate a directory containing sentinel_file."""
     for search_root in search_roots:
@@ -36,12 +34,11 @@ def _find_dir(sentinel_file, *search_roots):
                 return root
     return None
 
-# Check /kaggle/input first (user-added dataset), then setup.py download location
-_ann_dir = _find_dir("task_1_train.json", "/kaggle/input", _ANNOTATIONS_DEST)
+_ann_dir = _find_dir("task_1_train.json", "/kaggle/input")
 if _ann_dir is None:
     raise FileNotFoundError(
-        "Cannot find task_1_train.json under /kaggle/input or "
-        f"{_ANNOTATIONS_DEST}. Run setup.py first.")
+        "Cannot find task_1_train.json. "
+        "Add 'sasithinduwara/coco-tasks-annotations' via + Add Data.")
 
 # Check for a specific known image, then fall back to any COCO_train2014_ file
 _img_dir = _find_dir("COCO_train2014_000000000009.jpg", "/kaggle/input")

@@ -23,8 +23,6 @@ from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
-_ANNOTATIONS_DEST = "/kaggle/working/coco-tasks-annotations"
-
 def _find_dir(sentinel_file, *search_roots):
     """Walk each root in order to locate a directory containing sentinel_file."""
     for search_root in search_roots:
@@ -33,12 +31,11 @@ def _find_dir(sentinel_file, *search_roots):
                 return root
     return None
 
-# Check /kaggle/input first (user-added dataset), then setup.py download location
-_ann_dir = _find_dir("task_1_test.json", "/kaggle/input", _ANNOTATIONS_DEST)
+_ann_dir = _find_dir("task_1_test.json", "/kaggle/input")
 if _ann_dir is None:
     raise FileNotFoundError(
-        "Cannot find task_1_test.json under /kaggle/input or "
-        f"{_ANNOTATIONS_DEST}. Run setup.py first.")
+        "Cannot find task_1_test.json. "
+        "Add 'sasithinduwara/coco-tasks-annotations' via + Add Data.")
 
 # Check for a specific known image, then fall back to any COCO_val2014_ file
 _img_dir = _find_dir("COCO_val2014_000000000042.jpg", "/kaggle/input")
