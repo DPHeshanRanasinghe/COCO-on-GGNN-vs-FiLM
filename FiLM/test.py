@@ -91,7 +91,7 @@ ANNOTATIONS_DIR = _ann_dir
 OUTPUT_DIR      = "/kaggle/working/test_outputs_film_mclip2s0"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-# Find model checkpoint: prefer film_final.pth, fall back to latest epoch checkpoint
+## Find model checkpoint: prefer film_final.pth, fall back to latest epoch checkpoint
 # _model_dir = _find_dir("film_final.pth", "/kaggle/working", "/kaggle/input")
 # if _model_dir is None:
 #     # Try any epoch checkpoint
@@ -100,12 +100,12 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 #     raise FileNotFoundError(
 #         "Cannot find film_final.pth or film_epochN.pth under /kaggle/working or /kaggle/input. "
 #         "Save the training output as a Kaggle dataset and add it to this notebook.")
-_model_dir="/kaggle/input/notebooks/sasithinduwara/dvcon-mclip22/checkpoints_film_mclip2s0/film_final.pth"
+MODEL_PATH="/kaggle/input/notebooks/sasithinduwara/dvcon-mclip22/checkpoints_film_mclip2s0/film_final.pth"
 
-_ckpt_name = "film_final.pth" if os.path.exists(os.path.join(_model_dir, "film_final.pth")) \
-             else sorted(f for f in os.listdir(_model_dir) if f.startswith("film_epoch")
-                         and f.endswith(".pth"))[-1]
-MODEL_PATH = os.path.join(_model_dir, _ckpt_name)
+# _ckpt_name = "film_final.pth" if os.path.exists(os.path.join(_model_dir, "film_final.pth")) \
+#              else sorted(f for f in os.listdir(_model_dir) if f.startswith("film_epoch")
+#                          and f.endswith(".pth"))[-1]
+# MODEL_PATH = os.path.join(_model_dir, _ckpt_name)
 
 print(f"Annotations: {ANNOTATIONS_DIR}")
 print(f"Val images : {VAL_IMAGES_DIR}")
