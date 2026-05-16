@@ -3,7 +3,7 @@ Kaggle environment setup — safe to re-run; skips steps already completed.
 
     %run /kaggle/input/.../setup.py
 
-Pins torch to 2.3.1 (last release supporting P100/sm_60 and T4/sm_75).
+Pins torch/torchvision/torchaudio to 2.3.1 (last release supporting P100/sm_60 and T4/sm_75).
 Installs open-clip-torch without upgrading torch.
 Downloads COCO-Tasks annotations if not already available in /kaggle/input.
 """
@@ -16,6 +16,7 @@ import sys
 
 TORCH_VERSION       = "2.3.1"
 TORCHVISION_VERSION = "0.18.1"
+TORCHAUDIO_VERSION  = "2.3.1"
 TORCH_INDEX         = "https://download.pytorch.org/whl/cu121"
 
 ANNOTATIONS_GITHUB  = "https://github.com/coco-tasks/dataset.git"
@@ -64,8 +65,11 @@ torch_ok  = torch_ver is not None and torch_ver.split("+")[0] == TORCH_VERSION
 tv_ver = _pkg_version("torchvision")
 tv_ok  = tv_ver is not None and tv_ver.split("+")[0] == TORCHVISION_VERSION
 
-if torch_ok and tv_ok:
-    print(f"  torch {torch_ver} + torchvision {tv_ver} already installed — skipping.")
+ta_ver = _pkg_version("torchaudio")
+ta_ok  = ta_ver is not None and ta_ver.split("+")[0] == TORCHAUDIO_VERSION
+
+if torch_ok and tv_ok and ta_ok:
+    print(f"  torch {torch_ver} + torchvision {tv_ver} + torchaudio {ta_ver} already installed — skipping.")
 else:
     if torch_ver:
         print(f"  Found torch {torch_ver}, want {TORCH_VERSION} — reinstalling ...")
@@ -74,6 +78,7 @@ else:
     run([sys.executable, "-m", "pip", "install",
          f"torch=={TORCH_VERSION}",
          f"torchvision=={TORCHVISION_VERSION}",
+         f"torchaudio=={TORCHAUDIO_VERSION}",
          "--index-url", TORCH_INDEX, "-q"])
 
 # ── [2/4] open-clip-torch + deps ──────────────────────────────────────────────

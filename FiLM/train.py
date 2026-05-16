@@ -22,7 +22,6 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 from PIL import Image
-from tqdm import tqdm
 import open_clip
 from ultralytics import YOLO
 
@@ -282,34 +281,28 @@ def train():
     print(f"\nFiLM parameters: {total_p:,}")
     print(f"Starting training for {N_EPOCHS} epochs ...")
 
+    LOG_EVERY = max(1, len(samples) // 5)  # print ~5 updates per epoch
+
     for epoch in range(N_EPOCHS):
         film.train()
         total_loss = 0.0; n = 0
         random.shuffle(samples)
+        print(f"\nEpoch {epoch+1}/{N_EPOCHS}")
 
-        pbar = tqdm(samples, desc=f"Epoch {epoch+1}/{N_EPOCHS}")
-
-        for s in pbar:
+        for i, s in enumerate(samples):
             try:
                 img = Image.open(s['img_path']).convert("RGB")
             except:
                 continue
 
-            boxes     = s['boxes']
-            labels_t  = torch.tensor(s['labels'],
-                                     dtype=torch.float32).to(DEVICE)
-            # confidence = 1.0 for GT boxes (same as paper convention)
-            confs_t   = torch.ones(len(boxes),
-                                   dtype=torch.float32).to(DEVICE)
+            boxes    = s['boxes']
+            labels_t = torch.tensor(s['labels'], dtype=torch.float32).to(DEVICE)
+            confs_t  = torch.ones(len(boxes),    dtype=torch.float32).to(DEVICE)
 
-            # MobileCLIP image features for each box
-            img_feats = get_clip_image_feats(img, boxes).to(DEVICE)  # [N,512]
+            img_feats = get_clip_image_feats(img, boxes).to(DEVICE)
+            text_feat = task_text_features[s['task_id']].to(DEVICE)
 
-            # Task text embedding (pre-encoded, on CPU → move to DEVICE)
-            text_feat = task_text_features[s['task_id']].to(DEVICE)  # [512]
-
-            # FiLM forward
-            scores = film(img_feats, text_feat, confs_t)   # [N]
+            scores = film(img_feats, text_feat, confs_t)
 
             loss = criterion(scores, labels_t)
             optimizer.zero_grad()
@@ -317,11 +310,11 @@ def train():
             optimizer.step()
 
             total_loss += loss.item(); n += 1
-            if n % 500 == 0:
-                pbar.set_postfix({"loss": f"{total_loss/n:.4f}"})
+            if n % LOG_EVERY == 0:
+                print(f"  [{n}/{len(samples)}]  loss: {total_loss/n:.4f}")
 
         avg = total_loss / max(n, 1)
-        print(f"  Epoch {epoch+1} — avg loss: {avg:.4f}")
+        print(f"  done — avg loss: {avg:.4f}")
 
         ckpt = os.path.join(SAVE_DIR, f"film_epoch{epoch+1}.pth")
         torch.save(film.state_dict(), ckpt)
