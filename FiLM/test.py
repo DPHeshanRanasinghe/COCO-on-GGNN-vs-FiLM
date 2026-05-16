@@ -164,7 +164,7 @@ class FiLMScorer(nn.Module):
         self.scorer = nn.Sequential(
             nn.Linear(clip_dim, film_dim),   nn.ReLU(),
             nn.Linear(film_dim, film_dim//2), nn.ReLU(),
-            nn.Linear(film_dim//2, 1),        nn.Sigmoid(),
+            nn.Linear(film_dim//2, 1),
         )
 
     def forward(self, img_feats, text_feat, det_scores):
@@ -253,8 +253,9 @@ def predict(image_pil, task_id=None, task_text=None):
     text_feat_d = text_feat.to(DEVICE)                              # [512]
     confs_t     = torch.tensor(confs, dtype=torch.float32).to(DEVICE)
 
-    # FiLM scoring
-    scores      = film(img_feats, text_feat_d, confs_t).cpu().numpy()
+    # FiLM scoring — model outputs logits; apply sigmoid to get [0,1] probabilities
+    logits       = film(img_feats, text_feat_d, confs_t)
+    scores       = torch.sigmoid(logits).cpu().numpy()
 
     # Combine YOLO confidence with FiLM score
     final_scores = np.array(confs) * scores

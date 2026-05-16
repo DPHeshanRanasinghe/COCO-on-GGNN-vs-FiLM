@@ -23,7 +23,6 @@ import torch.nn as nn
 import torch.optim as optim
 from PIL import Image
 import open_clip
-from ultralytics import YOLO
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 def _find_dir(sentinel_file, *search_roots, max_depth=6):
@@ -116,9 +115,9 @@ TASK_NUMBERS = list(range(1, 15))
 
 # ─── Config ───────────────────────────────────────────────────────────────────
 SEED      = 42
-N_EPOCHS  = 3
+N_EPOCHS  = 8
 LR        = 1e-3
-CLIP_DIM  = 512     # MobileCLIP-S1 output dim
+CLIP_DIM  = 512     # MobileCLIP2-S0 output dim
 FILM_DIM  = 256     # hidden dim inside FiLM
 DEVICE    = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -201,14 +200,13 @@ class FiLMScorer(nn.Module):
             film_dim=film_dim,
             out_dim=clip_dim
         )
-        # Scorer: takes modulated features → suitability score
+        # Scorer: takes modulated features → raw logit (no Sigmoid — BCEWithLogitsLoss handles it)
         self.scorer = nn.Sequential(
             nn.Linear(clip_dim, film_dim),
             nn.ReLU(),
             nn.Linear(film_dim, film_dim // 2),
             nn.ReLU(),
             nn.Linear(film_dim // 2, 1),
-            nn.Sigmoid(),
         )
 
     def forward(self, img_feats, text_feat, det_scores):
@@ -305,10 +303,17 @@ def get_clip_image_feats(image_pil, boxes):
 # 5.  TRAINING LOOP
 # ═══════════════════════════════════════════════════════════════════════════════
 def train():
-    samples   = load_all_samples()
+    samples = load_all_samples()
+
+    # Class imbalance: typically ~1 preferred vs 4-8 non-preferred per image
+    n_pos = sum(sum(s['labels']) for s in samples)
+    n_neg = sum(len(s['labels']) - sum(s['labels']) for s in samples)
+    pos_weight = torch.tensor([n_neg / n_pos], dtype=torch.float32, device=DEVICE)
+    print(f"  pos/neg counts: {n_pos:.0f}/{n_neg:.0f}  → pos_weight = {pos_weight.item():.2f}")
+
     film      = FiLMScorer().to(DEVICE)
     optimizer = optim.Adam(film.parameters(), lr=LR)
-    criterion = nn.BCELoss()
+    criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
 
     total_p = sum(p.numel() for p in film.parameters())
     print(f"\nFiLM parameters: {total_p:,}")
