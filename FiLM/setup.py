@@ -30,18 +30,24 @@ def _pkg_version(dist_name):
 def _is_importable(*import_names):
     return all(importlib.util.find_spec(n) is not None for n in import_names)
 
-def _find_file(sentinel, *roots):
+def _find_file(sentinel, *roots, max_depth=6):
     for root in roots:
-        for dirpath, _, files in os.walk(root):
+        base = root.count(os.sep)
+        for dirpath, dirs, files in os.walk(root):
             if sentinel in files:
                 return dirpath
+            if dirpath.count(os.sep) - base >= max_depth:
+                dirs.clear()
     return None
 
-def _find_coco_images(prefix, *roots):
+def _find_coco_images(prefix, *roots, max_depth=6):
     for root in roots:
-        for dirpath, _, files in os.walk(root):
+        base = root.count(os.sep)
+        for dirpath, dirs, files in os.walk(root):
             if any(f.startswith(prefix) for f in files):
                 return dirpath
+            if dirpath.count(os.sep) - base >= max_depth:
+                dirs.clear()
     return None
 
 print("=" * 60)

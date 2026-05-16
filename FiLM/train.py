@@ -26,12 +26,14 @@ import open_clip
 from ultralytics import YOLO
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
-def _find_dir(sentinel_file, *search_roots):
-    """Walk each root in order to locate a directory containing sentinel_file."""
+def _find_dir(sentinel_file, *search_roots, max_depth=6):
     for search_root in search_roots:
-        for root, _, files in os.walk(search_root):
+        base = search_root.count(os.sep)
+        for dirpath, dirs, files in os.walk(search_root):
             if sentinel_file in files:
-                return root
+                return dirpath
+            if dirpath.count(os.sep) - base >= max_depth:
+                dirs.clear()
     return None
 
 _ann_dir = _find_dir("task_1_train.json", "/kaggle/input")
