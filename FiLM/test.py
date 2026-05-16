@@ -298,63 +298,112 @@ def build_gt_coco(ann_file):
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # EVALUATION — mAP@0.5 on all 14 tasks
+#
+# Two-phase approach to minimise CPU work:
+#   Phase 1 — single pass over all UNIQUE val images: YOLO + CLIP (CPU-heavy)
+#   Phase 2 — 14 task loops using only FiLM scoring from cache (GPU-only, fast)
 # ═══════════════════════════════════════════════════════════════════════════════
 def evaluate_all_tasks():
     print("\n" + "="*65)
     print("FiLM — EVALUATING ALL 14 TASKS — mAP@0.5")
     print("="*65)
 
-    all_ap5     = []
-    results_tbl = []
+    # ── Collect annotation files and all unique image paths ───────────
+    ann_files        = {}
+    id2file_per_task = {}
+    all_img_paths    = {}
 
     for tid in TASK_NUMBERS:
         ann_file = os.path.join(ANNOTATIONS_DIR, f"task_{tid}_test.json")
         if not os.path.exists(ann_file):
-            print(f"Task {tid}: file not found"); continue
+            continue
+        with open(ann_file) as f:
+            raw = json.load(f)
+        id2file               = {img['id']: img['file_name'] for img in raw['images']}
+        ann_files[tid]        = ann_file
+        id2file_per_task[tid] = id2file
+        for fname in id2file.values():
+            p = os.path.join(VAL_IMAGES_DIR, fname)
+            if os.path.exists(p):
+                all_img_paths[p] = True
 
-        # Build GT with preferred objects only
-        gt_dict  = build_gt_coco(ann_file)
-        gt_tmp   = os.path.join(OUTPUT_DIR, f"gt_task_{tid}.json")
+    # ── Phase 1: YOLO + CLIP once per unique image ────────────────────
+    unique_paths = list(all_img_paths.keys())
+    print(f"\nPhase 1 — YOLO + CLIP cache: {len(unique_paths)} unique images ...")
+    feat_cache = {}   # img_path → {'boxes','confs','classes','names','clip_feats'} | None
+
+    for img_path in tqdm(unique_paths, desc="YOLO+CLIP", leave=True):
+        try:
+            img_pil = Image.open(img_path).convert("RGB")
+        except:
+            continue
+        res     = yolo_model(img_pil, conf=CONF_THRESH, verbose=False)
+        boxes   = res[0].boxes.xyxy.cpu().numpy().tolist()
+        confs   = res[0].boxes.conf.cpu().numpy().tolist()
+        classes = res[0].boxes.cls.cpu().numpy().tolist()
+        names   = res[0].names
+        if not boxes:
+            feat_cache[img_path] = None
+            continue
+        feat_cache[img_path] = {
+            'boxes':      boxes,
+            'confs':      confs,
+            'classes':    classes,
+            'names':      names,
+            'clip_feats': get_clip_image_feats(img_pil, boxes),  # [N,512] on CPU
+        }
+
+    n_cached = sum(1 for v in feat_cache.values() if v is not None)
+    print(f"  {n_cached}/{len(unique_paths)} images have detections.\n")
+
+    # ── Phase 2: FiLM scoring per task (GPU only, no image I/O) ──────
+    all_ap5     = []
+    results_tbl = []
+
+    for tid in TASK_NUMBERS:
+        if tid not in ann_files:
+            print(f"Task {tid}: annotation file not found"); continue
+
+        gt_dict = build_gt_coco(ann_files[tid])
+        gt_tmp  = os.path.join(OUTPUT_DIR, f"gt_task_{tid}.json")
         with open(gt_tmp, "w") as f:
             json.dump(gt_dict, f)
-
         with redirect_stdout(io.StringIO()):
             coco_gt = COCO(gt_tmp)
 
-        # image_id → file_name
-        with open(ann_file) as f:
-            raw = json.load(f)
-        id2file = {img['id']: img['file_name'] for img in raw['images']}
-
+        id2file    = id2file_per_task[tid]
         img_ids    = coco_gt.getImgIds()
+        text_feat  = task_text_features[tid].to(DEVICE)
         detections = []
 
-        for img_id in tqdm(img_ids,
-                           desc=f"Task {tid:2d} — {TASK_PROMPTS[tid][:35]}",
-                           leave=False):
-            fname = id2file.get(img_id)
+        for img_id in img_ids:
+            fname    = id2file.get(img_id)
             if not fname: continue
             img_path = os.path.join(VAL_IMAGES_DIR, fname)
-            if not os.path.exists(img_path): continue
+            cached   = feat_cache.get(img_path)
+            if not cached: continue
 
-            try:
-                img_pil = Image.open(img_path).convert("RGB")
-            except:
-                continue
+            with torch.no_grad():
+                img_feats = cached['clip_feats'].to(DEVICE)
+                confs_t   = torch.tensor(cached['confs'], dtype=torch.float32, device=DEVICE)
+                logits    = film(img_feats, text_feat, confs_t)
+                scores    = torch.sigmoid(logits).cpu().numpy()
 
-            preds = predict(img_pil, task_id=tid)
-            for box, score, _ in preds:
+            final_scores = np.array(cached['confs']) * scores
+            ranked = sorted(zip(cached['boxes'], final_scores, cached['classes']),
+                            key=lambda x: x[1], reverse=True)
+
+            for box, score, _ in ranked:
                 x1, y1, x2, y2 = box
                 detections.append({
                     "image_id":    img_id,
                     "category_id": 1,
-                    "bbox":        [x1, y1, x2-x1, y2-y1],  # xyxy→xywh
+                    "bbox":        [x1, y1, x2-x1, y2-y1],
                     "score":       float(score),
                 })
 
         if not detections:
-            print(f"  Task {tid}: no detections")
-            all_ap5.append(0.0); continue
+            print(f"  Task {tid}: no detections"); all_ap5.append(0.0); continue
 
         det_file = os.path.join(OUTPUT_DIR, f"det_task_{tid}.json")
         with open(det_file, "w") as f:
@@ -368,7 +417,7 @@ def evaluate_all_tasks():
                 coco_eval.evaluate()
                 coco_eval.accumulate()
                 coco_eval.summarize()
-            ap5 = float(coco_eval.stats[1])   # AP@0.5
+            ap5 = float(coco_eval.stats[1])
         except Exception as e:
             print(f"  Task {tid} eval error: {e}"); ap5 = 0.0
 
