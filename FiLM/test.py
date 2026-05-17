@@ -100,7 +100,7 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 #     raise FileNotFoundError(
 #         "Cannot find film_final.pth or film_epochN.pth under /kaggle/working or /kaggle/input. "
 #         "Save the training output as a Kaggle dataset and add it to this notebook.")
-MODEL_PATH="/kaggle/input/notebooks/sasithinduwara/dvcon-mclip22/checkpoints_film_mclip2s0/film_final.pth"
+MODEL_PATH="/kaggle/input/notebooks/sasithinduwara/film-train/checkpoints_film_mclip2s0/film_final.pth"
 
 # _ckpt_name = "film_final.pth" if os.path.exists(os.path.join(_model_dir, "film_final.pth")) \
 #              else sorted(f for f in os.listdir(_model_dir) if f.startswith("film_epoch")
