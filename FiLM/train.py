@@ -213,7 +213,7 @@ class FiLMScorer(nn.Module):
         """
         img_feats  : [N, 512]  — MobileCLIP image embeddings per object
         text_feat  : [512]     — MobileCLIP text embedding for task
-        det_scores : [N]       — YOLO detection confidences (used for weighting)
+        det_scores : [N]       — unused here; YOLO conf weighting applied externally at test time
 
         Returns    : [N]       — suitability probability per object
         """
@@ -228,11 +228,7 @@ class FiLMScorer(nn.Module):
         # γ ⊙ img_feats + β  (broadcast over N objects)
         modulated = gamma.unsqueeze(0) * img_feats + beta.unsqueeze(0)  # [N, 512]
 
-        # ── Step 3: Weight by detection confidence ─────────────────────────
-        # Downweight low-confidence detections (same idea as GGNN weighted agg)
-        modulated = modulated * det_scores.unsqueeze(1)   # [N, 512]
-
-        # ── Step 4: Score each object ──────────────────────────────────────
+        # ── Step 3: Score each object ─────────────────────────────────────
         scores = self.scorer(modulated).squeeze(1)        # [N]
         return scores
 
@@ -313,6 +309,7 @@ def train():
 
     film      = FiLMScorer().to(DEVICE)
     optimizer = optim.Adam(film.parameters(), lr=LR)
+    scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=N_EPOCHS, eta_min=1e-5)
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
 
     total_p = sum(p.numel() for p in film.parameters())
@@ -352,7 +349,8 @@ def train():
                 print(f"  [{n}/{len(samples)}]  loss: {total_loss/n:.4f}")
 
         avg = total_loss / max(n, 1)
-        print(f"  done — avg loss: {avg:.4f}")
+        scheduler.step()
+        print(f"  done — avg loss: {avg:.4f}  lr: {scheduler.get_last_lr()[0]:.2e}")
 
         ckpt = os.path.join(SAVE_DIR, f"film_epoch{epoch+1}.pth")
         torch.save(film.state_dict(), ckpt)

@@ -173,7 +173,6 @@ class FiLMScorer(nn.Module):
             return torch.zeros(0, device=img_feats.device)
         gamma, beta = self.film_gen(text_feat)
         modulated   = gamma.unsqueeze(0) * img_feats + beta.unsqueeze(0)
-        modulated   = modulated * det_scores.unsqueeze(1)
         return self.scorer(modulated).squeeze(1)
 
 
