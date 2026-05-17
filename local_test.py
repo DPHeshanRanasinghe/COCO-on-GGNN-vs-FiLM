@@ -19,10 +19,11 @@ import numpy as np
 import torch
 import torch.nn as nn
 from PIL import Image, ImageDraw
+from models.film import FiLMScorer
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 ROOT            = os.path.dirname(os.path.abspath(__file__))
-FILM_WEIGHTS    = os.path.join(ROOT, "FiLM", "Outputs", "film_final.pth")
+FILM_WEIGHTS    = os.path.join(ROOT, "weights", "film_final.pth")
 TEST_IMAGES     = os.path.join(ROOT, "test_images")
 OUTPUT_DIR      = os.path.join(TEST_IMAGES, "outputs")
 CLIP_FP32_ONNX  = os.path.join(ROOT, "mobileclip_fp32.onnx")
@@ -52,42 +53,6 @@ TASK_PROMPTS = {
     13: "extinguish fire",
     14: "pound a carpet",
 }
-
-# ── FiLM model ────────────────────────────────────────────────────────────────
-CLIP_DIM = 512
-FILM_DIM = 256
-
-class FiLMGenerator(nn.Module):
-    def __init__(self, text_dim=CLIP_DIM, film_dim=FILM_DIM, out_dim=CLIP_DIM):
-        super().__init__()
-        self.gamma_net = nn.Sequential(
-            nn.Linear(text_dim, film_dim), nn.ReLU(),
-            nn.Linear(film_dim, out_dim),
-        )
-        self.beta_net = nn.Sequential(
-            nn.Linear(text_dim, film_dim), nn.ReLU(),
-            nn.Linear(film_dim, out_dim),
-        )
-    def forward(self, text_feat):
-        return self.gamma_net(text_feat), self.beta_net(text_feat)
-
-class FiLMScorer(nn.Module):
-    def __init__(self, clip_dim=CLIP_DIM, film_dim=FILM_DIM):
-        super().__init__()
-        self.film_gen = FiLMGenerator(text_dim=clip_dim, film_dim=film_dim, out_dim=clip_dim)
-        self.scorer   = nn.Sequential(
-            nn.Linear(clip_dim, film_dim),    nn.ReLU(),
-            nn.Linear(film_dim, film_dim//2), nn.ReLU(),
-            nn.Linear(film_dim//2, 1),        nn.Sigmoid(),
-        )
-    def forward(self, img_feats, text_feat, det_scores):
-        N = img_feats.size(0)
-        if N == 0: return torch.zeros(0)
-        gamma, beta = self.film_gen(text_feat)
-        modulated = gamma.unsqueeze(0) * img_feats + beta.unsqueeze(0)
-        modulated = modulated * det_scores.unsqueeze(1)
-        return self.scorer(modulated).squeeze(1)
-
 
 # ── ONNX export wrapper ───────────────────────────────────────────────────────
 class CLIPVisualWrapper(nn.Module):
