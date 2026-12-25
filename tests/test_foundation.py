@@ -1357,6 +1357,9 @@ class ManifestAndPreflightNotebookTests(unittest.TestCase):
         self.assertIn("dev_positive_pairs", combined_code)
         self.assertIn("test_pycocotools_integration.py", combined_code)
         self.assertIn("pycocotools_integration", combined_code)
+        self.assertIn("REQUIRE_PYCOCOTOOLS", combined_code)
+        self.assertIn("evaluation_readiness_gate", combined_code)
+        self.assertIn("os.scandir", combined_code)
 
         for forbidden in (
             "yashfinulhoque",
