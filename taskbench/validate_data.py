@@ -18,6 +18,14 @@ import random
 from .protocol import checked_box
 
 
+class _ValidationReport(dict):
+    """JSON-serializable report dict carrying non-serialized train image stats."""
+
+    def __init__(self, *args, train_image_stats=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._train_image_stats = train_image_stats
+
+
 def _checked_nonnegative_box(box):
     """Validate four finite xywh values with non-negative width and height."""
     if isinstance(box, (str, bytes)):
@@ -68,7 +76,66 @@ def compute_split_fingerprint(fit_image_ids, dev_image_ids):
     return hashlib.sha256(canonical).hexdigest()
 
 
-def build_development_split(report, seed=42, fraction=0.2):
+def _load_train_image_stats_from_dir(annotations):
+    """Load compact per-task train image classification stats from annotation JSONs."""
+    stats_by_task = {}
+    ann_root = Path(annotations)
+    for task in range(1, 15):
+        p = ann_root / f"task_{task}_train.json"
+        d = json.loads(p.read_bytes())
+        idset = {im["id"] for im in d["images"]}
+        pos = Counter()
+        total = Counter()
+        for a in d["annotations"]:
+            total[a["image_id"]] += 1
+            pos[a["image_id"]] += int(a["category_id"] == 1)
+        stats_by_task[task] = {
+            "positive_counts": {img_id: pos[img_id] for img_id in idset if pos[img_id] > 0},
+            "negative_only_ids": {
+                img_id for img_id in idset if total[img_id] > 0 and pos[img_id] == 0
+            },
+            "annotation_free_ids": {img_id for img_id in idset if total[img_id] == 0},
+        }
+    return stats_by_task
+
+
+def _subset_task_stats(task_ids, subset_ids, task_stats):
+    """Compute positive/negative-only/annotation-free/preferred-object counts on a subset."""
+    active = task_ids & subset_ids
+    pos_counts = task_stats["positive_counts"]
+    neg_only = task_stats["negative_only_ids"]
+    ann_free = task_stats["annotation_free_ids"]
+
+    pos_pairs = 0
+    pref_objs = 0
+    for img_id in active:
+        cnt = pos_counts.get(img_id, 0)
+        if cnt > 0:
+            pos_pairs += 1
+            pref_objs += cnt
+
+    neg_pairs = len(active & neg_only)
+    free_pairs = len(active & ann_free)
+    if pos_pairs + neg_pairs + free_pairs != len(active):
+        raise ValueError("per-task image partition counts do not sum to subset size")
+
+    return {
+        "total": len(active),
+        "positive_pairs": pos_pairs,
+        "negative_only_pairs": neg_pairs,
+        "annotation_free_pairs": free_pairs,
+        "preferred_objects": pref_objs,
+    }
+
+
+def build_development_split(
+    report,
+    seed=42,
+    fraction=0.2,
+    *,
+    annotations=None,
+    train_image_stats=None,
+):
     """Build a train-only grouped fit/dev split from a passed validation report."""
     if report.get("status") != "passed":
         raise ValueError("cannot build development split from failed validation report")
@@ -88,15 +155,43 @@ def build_development_split(report, seed=42, fraction=0.2):
     if (fit_set | dev_set) != train_ids:
         raise ValueError("development split must partition official train image IDs")
 
+    resolved_stats = train_image_stats
+    if resolved_stats is None:
+        resolved_stats = getattr(report, "_train_image_stats", None)
+    if resolved_stats is None and annotations is not None:
+        resolved_stats = _load_train_image_stats_from_dir(annotations)
+
     split_fingerprint = compute_split_fingerprint(fit, dev)
-    per_task = {
-        str(r["task"]): {
-            "fit": len(set(r["image_ids"]) & fit_set),
-            "dev": len(set(r["image_ids"]) & dev_set),
+    per_task = {}
+    for r in report["tasks"]:
+        if r["split"] != "train":
+            continue
+        task_id = r["task"]
+        task_img_set = set(r["image_ids"])
+        fit_count = len(task_img_set & fit_set)
+        dev_count = len(task_img_set & dev_set)
+        entry = {
+            "fit": fit_count,
+            "dev": dev_count,
         }
-        for r in report["tasks"]
-        if r["split"] == "train"
-    }
+        if resolved_stats is not None and task_id in resolved_stats:
+            tstats = resolved_stats[task_id]
+            fit_cov = _subset_task_stats(task_img_set, fit_set, tstats)
+            dev_cov = _subset_task_stats(task_img_set, dev_set, tstats)
+            entry.update(
+                {
+                    "fit_positive_pairs": fit_cov["positive_pairs"],
+                    "fit_negative_only_pairs": fit_cov["negative_only_pairs"],
+                    "fit_annotation_free_pairs": fit_cov["annotation_free_pairs"],
+                    "fit_preferred_objects": fit_cov["preferred_objects"],
+                    "dev_positive_pairs": dev_cov["positive_pairs"],
+                    "dev_negative_only_pairs": dev_cov["negative_only_pairs"],
+                    "dev_annotation_free_pairs": dev_cov["annotation_free_pairs"],
+                    "dev_preferred_objects": dev_cov["preferred_objects"],
+                }
+            )
+        per_task[str(task_id)] = entry
+
     return {
         "seed": seed,
         "fraction": fraction,
@@ -122,6 +217,7 @@ def validate(
 ):
     """Validate all 28 COCO-Tasks annotation files and optional image roots."""
     rows, errors, ids_by_split, digests = [], [], {"train": set(), "test": set()}, {}
+    train_image_stats = {}
     if decode and (train_images is None or test_images is None):
         raise ValueError("--decode requires both image roots")
     verified_paths = {}
@@ -199,6 +295,20 @@ def validate(
                         raise ValueError("missing original COCO category")
                     total[a["image_id"]] += 1
                     pos[a["image_id"]] += int(cat_id == 1)
+                if split == "train":
+                    train_image_stats[task] = {
+                        "positive_counts": {
+                            img_id: pos[img_id] for img_id in idset if pos[img_id] > 0
+                        },
+                        "negative_only_ids": {
+                            img_id
+                            for img_id in idset
+                            if total[img_id] > 0 and pos[img_id] == 0
+                        },
+                        "annotation_free_ids": {
+                            img_id for img_id in idset if total[img_id] == 0
+                        },
+                    }
                 row.update(
                     images=len(images),
                     annotations=len(anns),
@@ -255,20 +365,23 @@ def validate(
     fingerprint = hashlib.sha256(
         json.dumps(digests, sort_keys=True).encode("utf-8")
     ).hexdigest()
-    return dict(
-        status="failed" if errors else "passed",
-        errors=errors,
-        tasks=rows,
-        unique_images={k: len(v) for k, v in ids_by_split.items()},
-        cross_split_overlap=overlap,
-        annotation_sha256=digests,
-        dataset_fingerprint=fingerprint,
-        image_checks=(
-            "decode"
-            if decode
-            else ("existence" if train_images and test_images else "partial_or_not_run")
+    return _ValidationReport(
+        dict(
+            status="failed" if errors else "passed",
+            errors=errors,
+            tasks=rows,
+            unique_images={k: len(v) for k, v in ids_by_split.items()},
+            cross_split_overlap=overlap,
+            annotation_sha256=digests,
+            dataset_fingerprint=fingerprint,
+            image_checks=(
+                "decode"
+                if decode
+                else ("existence" if train_images and test_images else "partial_or_not_run")
+            ),
+            annotation_completeness_vs_original_coco="not_checked",
         ),
-        annotation_completeness_vs_original_coco="not_checked",
+        train_image_stats=train_image_stats,
     )
 
 

@@ -27,12 +27,12 @@
 - **Decision:** Consolidate all reusable code under a single root package `taskbench/`.
 - **Rationale:** Keeping one namespace at repository root allows `python -m taskbench.*` invocations to run identically on local Windows checkouts and in Kaggle notebook runtimes without editable-install (`pip install -e .`) or `PYTHONPATH=src` hacks, avoiding split namespaces between `taskbench/` and `src/taskdet/`.
 
-## D4. Legacy Mathematics vs. Experimental Variants
+## D4. Legacy Mathematics vs. One-Factor Experimental Progression (A → B → C)
 
-- **Decision:** Separate exact historical reproduction configurations from controlled experimental ablations using explicit config contracts (no new architectures or encoder swaps in this foundation pass).
-- **Details:**
-  - `configs/legacy_s1_film.json` and `configs/legacy_s1_ggnn.json` preserve exact historical `main` mathematics: `internal_confidence=True`, `Sigmoid` inside the scoring head, external `confs * scores` ranking product, and `retain_negative_pairs=False`.
-  - `configs/variant_s1_film_ext_conf.json` isolates the single-factor corrected variant: external-only confidence (`internal_confidence=False`), raw logit outputs (`BCEWithLogitsLoss`), and retained negative-only pairs (`retain_negative_pairs=True`).
+- **Decision:** Separate exact historical reproduction configurations from controlled experimental ablations using explicit config contracts (keeping `MobileCLIP-S1` fixed with zero new architectures or encoder swaps in this foundation pass). Changing both `retain_negative_pairs` and `internal_confidence` simultaneously is **not** a single-factor ablation; instead, we define an explicit one-factor progression **A → B → C** for FiLM (alongside `configs/legacy_s1_ggnn.json` for legacy GGNN parity):
+  - **A (`configs/legacy_s1_film.json`) — Historical-equivalent baseline:** Preserves exact `main` mathematics (`variant_kind="legacy"`, `head_id="film_legacy"`, `score_semantics="prob_sigmoid_in_head"`, `internal_confidence=true`, `external_confidence=true`, `loss_type="bce"`, `retain_negative_pairs=false`). `configs/legacy_s1_ggnn.json` preserves exact historical GGNN parity (`head_id="ggnn_legacy"`, `ggnn_steps=3`, `graph_normalization="none"`).
+  - **B (`configs/variant_b_s1_film_retain_neg.json`) — Single-factor negative-pair retention:** Identical to A in head, loss, and confidence handling, changing **only** `retain_negative_pairs=true` (`variant_kind="experimental_variant"`, `head_id="film_legacy"`, `score_semantics="prob_sigmoid_in_head"`, `internal_confidence=true`, `external_confidence=true`, `loss_type="bce"`).
+  - **C (`configs/variant_c_s1_film_ext_conf.json`) — Single-factor external-only confidence:** Identical to B (`retain_negative_pairs=true`), removing internal confidence modulation (`internal_confidence=false`, `head_id="film_ext_conf"`, `score_semantics="logits_bce_with_logits"`, `loss_type="bce_with_logits"`). Switching from `Sigmoid + BCELoss` to raw logits `+ BCEWithLogitsLoss` is mathematically equivalent (not a second experimental factor) and is verified by an explicit numerical parity unit test in `tests/test_foundation.py` checking forward probabilities, loss values, parameter gradients, and inference ranking scores for identical weights and inputs.
 
 ## D5. Deterministic Grouped Fit/Dev Split & Untouched Official Test Set
 
@@ -78,4 +78,18 @@
 - **Decision:** Improve upon `proposed-files/taskbench/validate_data.py` and harden `taskbench/evaluation.py` rather than copying the supplied validator verbatim:
   - `taskbench/evaluation.py` (`build_gt_coco`) safely normalizes non-mapping `info` (e.g., `"COCO-Tasks Dataset."` → `{"description": "COCO-Tasks Dataset."}`), skips non-preferred annotations (`category_id == 0`) after checking 4 finite non-negative box values (`w >= 0, h >= 0`), and enforces strict `checked_box` (`w > 0, h > 0`) on all preferred annotations (`category_id == 1`).
   - `taskbench/validate_data.py` (`validate`) strictly hard-fails on preferred (`category_id == 1`) boxes with `w <= 0` or `h <= 0` and on any annotation with non-finite or negative dimensions, while visibly recording zero-width/zero-height non-preferred (`category_id == 0`) boxes in each task row (`degenerate_nonpreferred_boxes` and `degenerate_nonpreferred_annotation_ids`) without failing `status`.
+
+## D11. Portable Kaggle Source Bundle, Real `pycocotools` Integration Tests, and Preflight UX
+
+- **Portable Kaggle Source Bundle (`taskbench/bundle.py` & `taskbench/manifest.py`):**
+  - Uploading a raw repository directory or ZIP to Kaggle typically omits `.git/` and wastes ~26 MB on large non-test historical artifacts (`FiLM/Notebook.ipynb` ~8.9 MB, `GGNN/Notebook.ipynb` ~8.9 MB, and `film_epoch{1,2,3}.pth` ~8.3 MB total).
+  - `taskbench/bundle.py` builds a deterministic ZIP containing only portable source, configs, docs, manifests, notebooks, tests, and minimal test-required historical files (`FiLM/{train,test}.py`, `GGNN/{train,test}.py`, `FiLM/Outputs/film_final.pth`, `FiLM/Outputs/results_film.json`, `GGNN/Outputs/results_v2.json`), while embedding a root `BUNDLE_PROVENANCE.json` recording source git commit/branch/dirty status, SHA256/size for every included file, and SHA256/size/reason for every excluded historical artifact.
+  - `taskbench/manifest.py` (`collect_git_state`) falls back to `BUNDLE_PROVENANCE.json` (`source="bundle_provenance"`, `git_repo_present=False`) when `.git` is absent so Kaggle runs retain verifiable commit and bundle provenance without fabricating git state.
+- **Real `pycocotools` Integration Tests (`tests/test_pycocotools_integration.py`):**
+  - Mocked `COCO`/`COCOeval` tests cannot prove runtime compatibility with upstream `pycocotools` Cython/NumPy internals (such as `loadRes([])` crashes or 101-point precision-recall interpolation on negative images).
+  - `tests/test_pycocotools_integration.py` exercises actual `pycocotools.coco.COCO` and `pycocotools.cocoeval.COCOeval` across six concrete scenarios (perfect prediction, wrong prediction, negative-image FP penalty, multi-preferred AP vs. selection metrics, empty predictions via `create_empty_coco_dt`, and `cvpr2019` string `"info"` + non-preferred `h=0.0` box). It skips cleanly locally where `pycocotools` is absent and runs strictly inside `notebooks/00_kaggle_preflight.ipynb` when `pycocotools` is installed (explicitly logging `"skipped_missing_pycocotools"` otherwise).
+- **Preflight CPU/I/O Clarity & Per-Task Coverage Reporting (`notebooks/00_kaggle_preflight.ipynb` & `taskbench/validate_data.py`):**
+  - Full image decoding and 28-file data validation are CPU/I/O-bound and do **not** require GPU acceleration; the preflight notebook states this explicitly so users can conserve Kaggle GPU quota while still recording hardware metadata when present.
+  - Preflight outputs categorized dependency readiness (`preflight_required`, `foundation_tests_required`, `coco_eval_required`, `training_pipeline_required`) and a 14-row per-task fit/dev positive, negative-only, annotation-free, and preferred-object coverage table flagging any zero-count partitions.
+
 

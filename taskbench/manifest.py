@@ -47,8 +47,50 @@ def sha256_file(path, chunk_size: int = 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
+BUNDLE_PROVENANCE_FILENAME = "BUNDLE_PROVENANCE.json"
+
+
+def _load_bundle_provenance(resolved_root: str) -> tuple[dict | None, str | None]:
+    """Read BUNDLE_PROVENANCE.json fallback when .git is absent (e.g. Kaggle ZIP)."""
+    prov_path = Path(resolved_root) / BUNDLE_PROVENANCE_FILENAME
+    if not prov_path.is_file():
+        return None, None
+    try:
+        data = json.loads(prov_path.read_text(encoding="utf-8"))
+        if not isinstance(data, Mapping):
+            raise ValueError("root JSON value must be an object")
+        git_meta = data.get("git")
+        if not isinstance(git_meta, Mapping) or git_meta.get("available") is not True:
+            raise ValueError("embedded git provenance is missing or unavailable")
+        commit_sha = git_meta.get("commit_sha")
+        branch = git_meta.get("branch")
+        is_dirty = git_meta.get("is_dirty")
+        if (
+            not isinstance(commit_sha, str)
+            or not commit_sha.strip()
+            or not isinstance(branch, str)
+            or not branch.strip()
+            or not isinstance(is_dirty, bool)
+        ):
+            raise ValueError("embedded git provenance has invalid commit_sha/branch/is_dirty")
+        return {
+            "available": True,
+            "source": "bundle_provenance",
+            "git_repo_present": False,
+            "repo_root": resolved_root,
+            "commit_sha": commit_sha.strip(),
+            "branch": branch.strip(),
+            "is_dirty": is_dirty,
+            "status_short": list(git_meta.get("status_short", [])),
+            "bundle_provenance_sha256": sha256_file(prov_path),
+            "bundle_created_utc": data.get("created_utc"),
+        }, None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return None, str(exc)
+
+
 def collect_git_state(repo_root=".") -> dict:
-    """Collect git commit, branch, and dirty status without silently lying."""
+    """Collect git commit, branch, and dirty status, with BUNDLE_PROVENANCE fallback."""
     resolved = str(Path(repo_root).resolve())
 
     def _run_git(*git_args):
@@ -60,41 +102,47 @@ def collect_git_state(repo_root=".") -> dict:
             check=False,
         )
 
+    git_error = None
     try:
         head = _run_git("rev-parse", "HEAD")
     except OSError as exc:
-        return {
-            "available": False,
-            "repo_root": resolved,
-            "error": str(exc),
-        }
+        git_error = str(exc)
+        head = None
 
-    if head.returncode != 0:
-        err = (head.stderr or head.stdout or "not a git repository").strip()
-        return {
-            "available": False,
-            "repo_root": resolved,
-            "error": err,
-        }
+    if head is not None and head.returncode == 0:
+        branch = _run_git("rev-parse", "--abbrev-ref", "HEAD")
+        status = _run_git("status", "--porcelain")
+        if branch.returncode == 0 and status.returncode == 0:
+            status_lines = [line for line in status.stdout.splitlines() if line.strip()]
+            return {
+                "available": True,
+                "source": "git",
+                "git_repo_present": True,
+                "repo_root": resolved,
+                "commit_sha": head.stdout.strip(),
+                "branch": branch.stdout.strip(),
+                "is_dirty": bool(status_lines),
+                "status_short": status_lines,
+            }
+        git_error = (branch.stderr or status.stderr or "git inspection failed").strip()
+    elif head is not None:
+        git_error = (head.stderr or head.stdout or "not a git repository").strip()
 
-    branch = _run_git("rev-parse", "--abbrev-ref", "HEAD")
-    status = _run_git("status", "--porcelain")
-    if branch.returncode != 0 or status.returncode != 0:
-        err = (branch.stderr or status.stderr or "git inspection failed").strip()
-        return {
-            "available": False,
-            "repo_root": resolved,
-            "error": err,
-        }
+    fallback, prov_error = _load_bundle_provenance(resolved)
+    if fallback is not None:
+        return fallback
 
-    status_lines = [line for line in status.stdout.splitlines() if line.strip()]
+    if prov_error is not None:
+        err_msg = f"git unavailable ({git_error}); invalid {BUNDLE_PROVENANCE_FILENAME}: {prov_error}"
+    else:
+        err_msg = git_error or "not a git repository"
+
     return {
-        "available": True,
+        "available": False,
+        "source": "none",
+        "git_repo_present": False,
         "repo_root": resolved,
-        "commit_sha": head.stdout.strip(),
-        "branch": branch.stdout.strip(),
-        "is_dirty": bool(status_lines),
-        "status_short": status_lines,
+        "error": err_msg,
     }
 
 

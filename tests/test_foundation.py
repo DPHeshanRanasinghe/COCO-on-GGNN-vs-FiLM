@@ -6,11 +6,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import torch
 import torch.nn as nn
 
+from taskbench.bundle import build_portable_bundle
 from taskbench.checkpoints import (
     CHECKPOINT_FORMAT,
     load_checkpoint,
@@ -32,7 +34,13 @@ from taskbench.evaluation import (
     evaluate_task_coco,
     validate_prediction_coverage,
 )
-from taskbench.manifest import build_run_manifest, sha256_file, write_run_manifest
+from taskbench.manifest import (
+    BUNDLE_PROVENANCE_FILENAME,
+    build_run_manifest,
+    collect_git_state,
+    sha256_file,
+    write_run_manifest,
+)
 from taskbench.models import (
     FiLMScorer,
     GGNNNode,
@@ -262,6 +270,7 @@ class ImportSideEffectsTests(unittest.TestCase):
                 "import taskbench.validate_data\n"
                 "import taskbench.evaluation\n"
                 "import taskbench.manifest\n"
+                "import taskbench.bundle\n"
                 "forbidden = ['torch', 'open_clip', 'ultralytics', 'pycocotools']\n"
                 "loaded = [m for m in forbidden if m in sys.modules]\n"
                 "print(json.dumps({'loaded': loaded}))\n"
@@ -287,15 +296,54 @@ class ImportSideEffectsTests(unittest.TestCase):
 
 class ConfigAndPathsTests(unittest.TestCase):
     def test_shipped_experiment_configs_load_with_expected_semantics(self):
-        legacy_film = load_config(REPO_ROOT / "configs" / "legacy_s1_film.json")
-        self.assertEqual(legacy_film.variant_kind, "legacy")
-        self.assertEqual(legacy_film.head_id, "film_legacy")
-        self.assertEqual(legacy_film.encoder_model, "MobileCLIP-S1")
-        self.assertEqual(legacy_film.score_semantics, "prob_sigmoid_in_head")
-        self.assertTrue(legacy_film.internal_confidence)
-        self.assertTrue(legacy_film.external_confidence)
-        self.assertEqual(legacy_film.loss_type, "bce")
-        self.assertFalse(legacy_film.retain_negative_pairs)
+        # Legacy combined variant config must be removed in favor of explicit A -> B -> C.
+        self.assertFalse(
+            (REPO_ROOT / "configs" / "variant_s1_film_ext_conf.json").exists()
+        )
+
+        cfg_a = load_config(REPO_ROOT / "configs" / "legacy_s1_film.json")
+        self.assertEqual(cfg_a.variant_kind, "legacy")
+        self.assertEqual(cfg_a.head_id, "film_legacy")
+        self.assertEqual(cfg_a.encoder_model, "MobileCLIP-S1")
+        self.assertEqual(cfg_a.score_semantics, "prob_sigmoid_in_head")
+        self.assertTrue(cfg_a.internal_confidence)
+        self.assertTrue(cfg_a.external_confidence)
+        self.assertEqual(cfg_a.loss_type, "bce")
+        self.assertFalse(cfg_a.retain_negative_pairs)
+
+        cfg_b = load_config(
+            REPO_ROOT / "configs" / "variant_b_s1_film_retain_neg.json"
+        )
+        self.assertEqual(cfg_b.variant_kind, "experimental_variant")
+        self.assertEqual(cfg_b.head_id, "film_legacy")
+        self.assertEqual(cfg_b.score_semantics, "prob_sigmoid_in_head")
+        self.assertTrue(cfg_b.internal_confidence)
+        self.assertTrue(cfg_b.external_confidence)
+        self.assertEqual(cfg_b.loss_type, "bce")
+        self.assertTrue(cfg_b.retain_negative_pairs)
+
+        cfg_c = load_config(
+            REPO_ROOT / "configs" / "variant_c_s1_film_ext_conf.json"
+        )
+        self.assertEqual(cfg_c.variant_kind, "experimental_variant")
+        self.assertEqual(cfg_c.head_id, "film_ext_conf")
+        self.assertEqual(cfg_c.score_semantics, "logits_bce_with_logits")
+        self.assertFalse(cfg_c.internal_confidence)
+        self.assertTrue(cfg_c.external_confidence)
+        self.assertEqual(cfg_c.loss_type, "bce_with_logits")
+        self.assertTrue(cfg_c.retain_negative_pairs)
+
+        # Exact one-factor diffs: A -> B changes ONLY retain_negative_pairs (+ metadata).
+        dict_a, dict_b, dict_c = cfg_a.to_dict(), cfg_b.to_dict(), cfg_c.to_dict()
+        diff_ab = {k for k in dict_a if dict_a[k] != dict_b[k]}
+        self.assertEqual(diff_ab, {"name", "variant_kind", "retain_negative_pairs"})
+
+        # Exact one-factor diffs: B -> C changes ONLY internal_confidence (+ head/loss formulation).
+        diff_bc = {k for k in dict_b if dict_b[k] != dict_c[k]}
+        self.assertEqual(
+            diff_bc,
+            {"name", "head_id", "internal_confidence", "score_semantics", "loss_type"},
+        )
 
         legacy_ggnn = load_config(REPO_ROOT / "configs" / "legacy_s1_ggnn.json")
         self.assertEqual(legacy_ggnn.variant_kind, "legacy")
@@ -305,17 +353,6 @@ class ConfigAndPathsTests(unittest.TestCase):
         self.assertTrue(legacy_ggnn.internal_confidence)
         self.assertTrue(legacy_ggnn.external_confidence)
         self.assertFalse(legacy_ggnn.retain_negative_pairs)
-
-        ext_conf = load_config(
-            REPO_ROOT / "configs" / "variant_s1_film_ext_conf.json"
-        )
-        self.assertEqual(ext_conf.variant_kind, "experimental_variant")
-        self.assertEqual(ext_conf.head_id, "film_ext_conf")
-        self.assertEqual(ext_conf.score_semantics, "logits_bce_with_logits")
-        self.assertFalse(ext_conf.internal_confidence)
-        self.assertTrue(ext_conf.external_confidence)
-        self.assertEqual(ext_conf.loss_type, "bce_with_logits")
-        self.assertTrue(ext_conf.retain_negative_pairs)
 
     def test_dataset_paths_from_env_fails_visibly_when_missing_and_succeeds_when_set(
         self,
@@ -437,7 +474,9 @@ class ModelParityTests(unittest.TestCase):
 
     def test_variant_film_ext_conf_logits_single_sigmoid_and_no_internal_conf(self):
         torch.manual_seed(44)
-        cfg = load_config(REPO_ROOT / "configs" / "variant_s1_film_ext_conf.json")
+        cfg = load_config(
+            REPO_ROOT / "configs" / "variant_c_s1_film_ext_conf.json"
+        )
         head = build_head(cfg)
         self.assertIsInstance(head, FiLMScorer)
         self.assertFalse(head.use_sigmoid)
@@ -466,6 +505,67 @@ class ModelParityTests(unittest.TestCase):
         self.assertTrue(torch.equal(prob_a, prob_b))
         self.assertTrue(torch.equal(final_a, confs_a * prob_a))
         self.assertTrue(torch.equal(final_b, confs_b * prob_b))
+
+    def test_sigmoid_bce_vs_logits_bce_with_logits_numerical_parity(self):
+        torch.manual_seed(123)
+        cfg_b = load_config(
+            REPO_ROOT / "configs" / "variant_b_s1_film_retain_neg.json"
+        )
+        cfg_c = load_config(
+            REPO_ROOT / "configs" / "variant_c_s1_film_ext_conf.json"
+        )
+        head_prob = build_head(cfg_b)
+        head_logits = build_head(cfg_c)
+        head_logits.load_state_dict(head_prob.state_dict(), strict=True)
+
+        img_feats = l2_normalize(torch.randn(6, 512))
+        text_feat = l2_normalize(torch.randn(512))
+        gt_confs = torch.ones(6, dtype=torch.float32)
+        labels = torch.tensor([1.0, 0.0, 1.0, 0.0, 0.0, 1.0], dtype=torch.float32)
+
+        # Forward probabilities and training loss equivalence (GT confs == 1.0).
+        probs_b = head_prob(img_feats, text_feat, gt_confs)
+        logits_c = head_logits(img_feats, text_feat, gt_confs)
+        self.assertTrue(
+            torch.allclose(probs_b, torch.sigmoid(logits_c), atol=1e-6, rtol=0.0)
+        )
+
+        loss_b = nn.BCELoss()(probs_b, labels)
+        loss_c = nn.BCEWithLogitsLoss()(logits_c, labels)
+        self.assertTrue(torch.allclose(loss_b, loss_c, atol=1e-6, rtol=0.0))
+
+        # Parameter gradient equivalence across all 14 FiLM tensors.
+        loss_b.backward()
+        loss_c.backward()
+        params_b = dict(head_prob.named_parameters())
+        params_c = dict(head_logits.named_parameters())
+        self.assertEqual(len(params_b), 14)
+        self.assertEqual(list(params_b.keys()), list(params_c.keys()))
+        for name in params_b:
+            self.assertIsNotNone(params_b[name].grad)
+            self.assertIsNotNone(params_c[name].grad)
+            self.assertTrue(
+                torch.allclose(
+                    params_b[name].grad,
+                    params_c[name].grad,
+                    atol=1e-6,
+                    rtol=0.0,
+                ),
+                msg=f"Gradient mismatch on {name}",
+            )
+
+        # Inference score_candidates parity when confidence is 1.0 (no internal diff).
+        head_prob.eval()
+        head_logits.eval()
+        with torch.no_grad():
+            _, prob_sc_b, final_sc_b = score_candidates(
+                head_prob, cfg_b, img_feats, text_feat, gt_confs
+            )
+            _, prob_sc_c, final_sc_c = score_candidates(
+                head_logits, cfg_c, img_feats, text_feat, gt_confs
+            )
+        self.assertTrue(torch.allclose(prob_sc_b, prob_sc_c, atol=1e-6, rtol=0.0))
+        self.assertTrue(torch.allclose(final_sc_b, final_sc_c, atol=1e-6, rtol=0.0))
 
     def test_l2_normalize_handles_zero_vectors_without_nan(self):
         x = torch.tensor([[0.0, 0.0, 0.0], [3.0, 4.0, 0.0]], dtype=torch.float32)
@@ -747,6 +847,56 @@ class ValidationCLITests(unittest.TestCase):
             self.assertFalse(fit_set & dev_set)
             self.assertFalse((fit_set | dev_set) & test_ids)
             self.assertEqual(fit_set | dev_set, train_ids)
+
+            # Verify per-task fit/dev positive/negative/annotation-free coverage sums.
+            self.assertNotIn("_train_image_stats", report)
+            train_rows = {
+                str(r["task"]): r for r in report["tasks"] if r["split"] == "train"
+            }
+            for task_key, row in train_rows.items():
+                pt = split["per_task"][task_key]
+                for req_key in (
+                    "fit",
+                    "dev",
+                    "fit_positive_pairs",
+                    "fit_negative_only_pairs",
+                    "fit_annotation_free_pairs",
+                    "fit_preferred_objects",
+                    "dev_positive_pairs",
+                    "dev_negative_only_pairs",
+                    "dev_annotation_free_pairs",
+                    "dev_preferred_objects",
+                ):
+                    self.assertIn(req_key, pt)
+                self.assertEqual(pt["fit"] + pt["dev"], row["images"])
+                self.assertEqual(
+                    pt["fit_positive_pairs"] + pt["dev_positive_pairs"],
+                    row["positive_pairs"],
+                )
+                self.assertEqual(
+                    pt["fit_negative_only_pairs"] + pt["dev_negative_only_pairs"],
+                    row["negative_only_pairs"],
+                )
+                self.assertEqual(
+                    pt["fit_annotation_free_pairs"] + pt["dev_annotation_free_pairs"],
+                    row["annotation_free_pairs"],
+                )
+                self.assertEqual(
+                    pt["fit_preferred_objects"] + pt["dev_preferred_objects"],
+                    row["preferred_objects"],
+                )
+                self.assertEqual(
+                    pt["fit_positive_pairs"]
+                    + pt["fit_negative_only_pairs"]
+                    + pt["fit_annotation_free_pairs"],
+                    pt["fit"],
+                )
+                self.assertEqual(
+                    pt["dev_positive_pairs"]
+                    + pt["dev_negative_only_pairs"]
+                    + pt["dev_annotation_free_pairs"],
+                    pt["dev"],
+                )
 
             # Corrupt one file into a Git-LFS pointer and verify non-zero exit.
             bad_dir = root / "bad_anns"
@@ -1072,6 +1222,13 @@ class ManifestAndPreflightNotebookTests(unittest.TestCase):
             self.assertEqual(loaded["split_fingerprint"], "s" * 64)
 
             self.assertTrue(loaded["git"]["available"])
+            if (REPO_ROOT / ".git").exists():
+                self.assertEqual(loaded["git"]["source"], "git")
+                self.assertTrue(loaded["git"]["git_repo_present"])
+            else:
+                self.assertEqual(loaded["git"]["source"], "bundle_provenance")
+                self.assertFalse(loaded["git"]["git_repo_present"])
+                self.assertTrue(loaded["git"].get("bundle_provenance_sha256"))
             self.assertTrue(loaded["git"]["commit_sha"])
             self.assertTrue(loaded["git"]["branch"])
             self.assertIn("packages", loaded["environment"])
@@ -1087,6 +1244,80 @@ class ManifestAndPreflightNotebookTests(unittest.TestCase):
             self.assertIsNone(art_missing["sha256"])
             self.assertIsNone(art_missing["size_bytes"])
 
+    def test_portable_bundle_and_git_free_provenance_fallback(self):
+        repo_git = collect_git_state(REPO_ROOT)
+        self.assertTrue(repo_git["available"])
+        if (REPO_ROOT / ".git").exists():
+            self.assertEqual(repo_git["source"], "git")
+            self.assertTrue(repo_git["git_repo_present"])
+        else:
+            self.assertEqual(repo_git["source"], "bundle_provenance")
+            self.assertFalse(repo_git["git_repo_present"])
+            self.assertTrue(repo_git.get("bundle_provenance_sha256"))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            bundle_zip = tmp / "portable_bundle.zip"
+            res = build_portable_bundle(REPO_ROOT, bundle_zip)
+
+            self.assertTrue(bundle_zip.is_file())
+            self.assertEqual(res["zip_sha256"], sha256_file(bundle_zip))
+
+            extract_dir = tmp / "extracted_kaggle_src"
+            with zipfile.ZipFile(bundle_zip, "r") as zf:
+                names = set(zf.namelist())
+                self.assertIn(BUNDLE_PROVENANCE_FILENAME, names)
+                for omitted in (
+                    "FiLM/Notebook.ipynb",
+                    "GGNN/Notebook.ipynb",
+                    "FiLM/Outputs/film_epoch1.pth",
+                    "FiLM/Outputs/film_epoch2.pth",
+                    "FiLM/Outputs/film_epoch3.pth",
+                ):
+                    self.assertNotIn(omitted, names)
+                self.assertFalse(any(".git/" in n or "__pycache__/" in n for n in names))
+                zf.extractall(extract_dir)
+
+            # Verify embedded BUNDLE_PROVENANCE.json matches extracted files & excluded artifacts.
+            prov_path = extract_dir / BUNDLE_PROVENANCE_FILENAME
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            self.assertEqual(prov["git"]["commit_sha"], repo_git["commit_sha"])
+            for entry in prov["included_files"]:
+                fp = extract_dir / entry["path"]
+                self.assertTrue(fp.is_file(), msg=f"Missing extracted file {entry['path']}")
+                self.assertEqual(fp.stat().st_size, entry["size_bytes"])
+                self.assertEqual(sha256_file(fp), entry["sha256"])
+
+            excluded_paths = {e["path"] for e in prov["excluded_historical_artifacts"]}
+            for omitted in (
+                "FiLM/Notebook.ipynb",
+                "GGNN/Notebook.ipynb",
+                "FiLM/Outputs/film_epoch1.pth",
+                "FiLM/Outputs/film_epoch2.pth",
+                "FiLM/Outputs/film_epoch3.pth",
+            ):
+                if (REPO_ROOT / omitted).is_file():
+                    self.assertIn(omitted, excluded_paths)
+
+            # Extracted dir has NO .git directory -> collect_git_state must use BUNDLE_PROVENANCE.json.
+            self.assertFalse((extract_dir / ".git").exists())
+            fallback_git = collect_git_state(extract_dir)
+            self.assertTrue(fallback_git["available"])
+            self.assertEqual(fallback_git["source"], "bundle_provenance")
+            self.assertFalse(fallback_git["git_repo_present"])
+            self.assertEqual(fallback_git["commit_sha"], repo_git["commit_sha"])
+            self.assertEqual(
+                fallback_git["bundle_provenance_sha256"], sha256_file(prov_path)
+            )
+
+            # Empty non-git dir without BUNDLE_PROVENANCE.json must return available=False, source='none'.
+            empty_dir = tmp / "empty_no_git"
+            empty_dir.mkdir()
+            missing_git = collect_git_state(empty_dir)
+            self.assertFalse(missing_git["available"])
+            self.assertEqual(missing_git["source"], "none")
+            self.assertFalse(missing_git["git_repo_present"])
+
     def test_kaggle_preflight_notebook_is_clean_valid_and_free_of_hardcoded_slugs(
         self,
     ):
@@ -1098,8 +1329,10 @@ class ManifestAndPreflightNotebookTests(unittest.TestCase):
         self.assertGreaterEqual(len(nb.get("cells", [])), 1)
 
         code_sources = []
+        all_sources = []
         for idx, cell in enumerate(nb["cells"]):
             src = "".join(cell.get("source", []))
+            all_sources.append(src)
             if cell.get("cell_type") == "code":
                 self.assertEqual(
                     cell.get("outputs", []),
@@ -1113,9 +1346,17 @@ class ManifestAndPreflightNotebookTests(unittest.TestCase):
                 ast.parse(src)
                 code_sources.append(src)
 
-        combined = "\n".join(code_sources)
-        self.assertIn("taskbench.validate_data", combined)
-        self.assertIn("configs/cvpr2019_lfs_manifest.json", combined)
+        combined_code = "\n".join(code_sources)
+        combined_all = "\n".join(all_sources)
+        self.assertIn("taskbench.validate_data", combined_code)
+        self.assertIn("configs/cvpr2019_lfs_manifest.json", combined_code)
+        self.assertIn("CPU/I/O-bound", combined_all)
+        self.assertIn("DEPENDENCY_GROUPS", combined_code)
+        self.assertIn("missing_dependencies", combined_code)
+        self.assertIn("fit_positive_pairs", combined_code)
+        self.assertIn("dev_positive_pairs", combined_code)
+        self.assertIn("test_pycocotools_integration.py", combined_code)
+        self.assertIn("pycocotools_integration", combined_code)
 
         for forbidden in (
             "yashfinulhoque",

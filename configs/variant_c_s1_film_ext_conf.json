@@ -1,5 +1,5 @@
 {
-  "name": "variant_s1_film_ext_conf",
+  "name": "variant_c_s1_film_ext_conf",
   "variant_kind": "experimental_variant",
   "head_id": "film_ext_conf",
   "encoder_model": "MobileCLIP-S1",
