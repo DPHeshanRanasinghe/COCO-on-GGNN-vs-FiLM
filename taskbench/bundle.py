@@ -17,7 +17,7 @@ BUNDLE_SCHEMA_VERSION = "1.0"
 PORTABLE_SOURCE_GLOBS = (
     ("configs", "*.json"),
     ("docs", "*.md"),
-    ("manifests", "*.json"),
+    ("manifests", "**/*.json"),
     ("notebooks", "*.ipynb"),
     ("taskbench", "*.py"),
     ("tests", "*.py"),

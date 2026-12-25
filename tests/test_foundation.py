@@ -271,6 +271,8 @@ class ImportSideEffectsTests(unittest.TestCase):
                 "import taskbench.evaluation\n"
                 "import taskbench.manifest\n"
                 "import taskbench.bundle\n"
+                "import taskbench.encoders\n"
+                "import taskbench.smoke\n"
                 "forbidden = ['torch', 'open_clip', 'ultralytics', 'pycocotools']\n"
                 "loaded = [m for m in forbidden if m in sys.modules]\n"
                 "print(json.dumps({'loaded': loaded}))\n"

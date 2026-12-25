@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0",
+  "created_utc": "2026-12-25T09:40:43.503958+00:00",
+  "stage": "preflight_env",
+  "git": {
+    "available": true,
+    "source": "bundle_provenance",
+    "git_repo_present": false,
+    "repo_root": "/kaggle/input/datasets/dpheshanranasinghe/coco-tasks-repro-code",
+    "commit_sha": "150a5406edb6f7afd8a34fe5f5c737d2d21c4da7",
+    "branch": "repro/foundation-2026-12-25",
+    "is_dirty": false,
+    "status_short": [],
+    "bundle_provenance_sha256": "a9b581f179b376703e1fc3540e30377a657c54de956e01a906a4ca5c94391ff7",
+    "bundle_created_utc": "2026-12-25T08:52:49.336505+00:00"
+  },
+  "environment": {
+    "python_version": "3.13.18",
+    "python_implementation": "CPython",
+    "platform": "Linux-6.18.67+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "packages": {
+      "torch": "2.11.0+cpu",
+      "torchvision": "0.26.0+cpu",
+      "numpy": "2.1.3",
+      "PIL": "13.0.0",
+      "open_clip": "not_installed",
+      "ultralytics": "not_installed",
+      "pycocotools": "2.0.11",
+      "onnxruntime": "not_installed",
+      "scipy": "1.16.3",
+      "sklearn": "1.6.1"
+    },
+    "hardware": {
+      "cpu_count": 4,
+      "cuda_available": false,
+      "gpu_count": 0,
+      "gpu_names": [],
+      "cuda_version": null
+    }
+  },
+  "seed": 42,
+  "config": {
+    "run_image_decode": true,
+    "require_pycocotools": true,
+    "seed": 42,
+    "dev_fraction": 0.2
+  },
+  "dataset_fingerprint": null,
+  "split_fingerprint": null,
+  "artifacts": {},
+  "extra": {
+    "gpu_vram_gb": [],
+    "disk": {
+      "path": "/kaggle/working/preflight",
+      "total_gb": 19.52,
+      "used_gb": 0.0,
+      "free_gb": 19.5
+    },
+    "missing_dependencies": {
+      "preflight_required": [],
+      "foundation_tests_required": [],
+      "coco_eval_required": [],
+      "training_pipeline_required": [
+        "open_clip",
+        "ultralytics"
+      ]
+    }
+  }
+}

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+import random
 from typing import Any, Mapping, Optional
 
 import torch
@@ -17,6 +18,95 @@ from .protocol import CONTRACT_FIELDS, validate_contract
 
 CHECKPOINT_SCHEMA_VERSION = "1.0"
 CHECKPOINT_FORMAT = "taskbench_checkpoint_v1"
+
+
+def capture_rng_state() -> dict[str, Any]:
+    """Capture Python, NumPy, and PyTorch (CPU + CUDA) RNG state in a weights_only-safe dict.
+
+    All non-tensor values are stored as pure Python primitives (no raw NumPy arrays)
+    so `torch.load(..., weights_only=True)` succeeds cleanly in PyTorch 2.8+.
+    """
+    py_version, py_internal, py_gauss = random.getstate()
+    state: dict[str, Any] = {
+        "python": {
+            "version": int(py_version),
+            "internal_state": [int(x) for x in py_internal],
+            "gauss_next": py_gauss,
+        },
+        "numpy": None,
+        "torch_cpu": torch.get_rng_state().detach().to(device="cpu", dtype=torch.uint8).clone(),
+        "torch_cuda": None,
+    }
+
+    try:
+        import numpy as np
+    except ImportError:
+        np = None  # type: ignore[assignment]
+
+    if np is not None:
+        np_bitgen, np_keys, np_pos, np_has_gauss, np_cached_gauss = np.random.get_state()
+        state["numpy"] = {
+            "bitgen": str(np_bitgen),
+            "keys": [int(x) for x in np_keys.tolist()],
+            "pos": int(np_pos),
+            "has_gauss": int(np_has_gauss),
+            "cached_gaussian": float(np_cached_gauss),
+        }
+
+    if torch.cuda.is_available():
+        state["torch_cuda"] = [
+            s.detach().to(device="cpu", dtype=torch.uint8).clone()
+            for s in torch.cuda.get_rng_state_all()
+        ]
+
+    return state
+
+
+def restore_rng_state(state: Mapping[str, Any]) -> None:
+    """Restore Python, NumPy, and PyTorch (CPU + CUDA) RNG state captured by `capture_rng_state`."""
+    if not isinstance(state, Mapping):
+        raise ValueError("rng_state must be a mapping")
+
+    py_state = state.get("python")
+    if py_state is not None:
+        random.setstate(
+            (
+                int(py_state["version"]),
+                tuple(int(x) for x in py_state["internal_state"]),
+                py_state["gauss_next"],
+            )
+        )
+
+    np_state = state.get("numpy")
+    if np_state is not None:
+        import numpy as np
+
+        np_keys = np.array(np_state["keys"], dtype=np.uint32)
+        np.random.set_state(
+            (
+                str(np_state["bitgen"]),
+                np_keys,
+                int(np_state["pos"]),
+                int(np_state["has_gauss"]),
+                float(np_state["cached_gaussian"]),
+            )
+        )
+
+    torch_cpu = state.get("torch_cpu")
+    if torch_cpu is not None:
+        if not isinstance(torch_cpu, torch.Tensor):
+            raise ValueError("rng_state['torch_cpu'] must be a torch.Tensor")
+        torch.set_rng_state(
+            torch_cpu.detach().to(device="cpu", dtype=torch.uint8).contiguous()
+        )
+
+    torch_cuda = state.get("torch_cuda")
+    if torch_cuda is not None and torch.cuda.is_available():
+        cuda_states = [
+            s.detach().to(device="cpu", dtype=torch.uint8).contiguous()
+            for s in torch_cuda
+        ]
+        torch.cuda.set_rng_state_all(cuda_states)
 
 
 def _sha256_file(path: Path) -> str:
@@ -78,6 +168,8 @@ def save_checkpoint(
     scheduler: Optional[Any] = None,
     epoch: Optional[int] = None,
     global_step: Optional[int] = None,
+    rng_state: Optional[Mapping[str, Any]] = None,
+    sample_cursor: Optional[int] = None,
     extra: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Save a structured checkpoint bundle after verifying all CONTRACT_FIELDS."""
@@ -97,6 +189,14 @@ def save_checkpoint(
         bundle["epoch"] = int(epoch)
     if global_step is not None:
         bundle["global_step"] = int(global_step)
+    if rng_state is not None:
+        if not isinstance(rng_state, Mapping):
+            raise ValueError("rng_state must be a mapping when provided")
+        bundle["rng_state"] = _to_plain_primitives(dict(rng_state))
+    if sample_cursor is not None:
+        if isinstance(sample_cursor, bool) or not isinstance(sample_cursor, int) or sample_cursor < 0:
+            raise ValueError(f"sample_cursor must be a non-negative int, got {sample_cursor!r}")
+        bundle["sample_cursor"] = int(sample_cursor)
     if extra is not None:
         if not isinstance(extra, Mapping):
             raise ValueError("extra must be a mapping when provided")
@@ -158,6 +258,8 @@ def load_checkpoint(
         for optional_key in (
             "epoch",
             "global_step",
+            "rng_state",
+            "sample_cursor",
             "extra",
             "optimizer_state_dict",
             "scheduler_state_dict",
