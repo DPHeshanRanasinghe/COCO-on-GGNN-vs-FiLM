@@ -1,0 +1,697 @@
+{
+  "evidence_type": "bounded_stage2_gpu_smoke_diagnostic_only",
+  "diagnostic_smoke_only": true,
+  "contains_diagnostic_model_metrics": true,
+  "contains_benchmark_results": false,
+  "contains_official_test_results": false,
+  "official_test_evaluated": false,
+  "source_zip": "kaggle_outputs/stage2_smoke_93dafbe/results.zip",
+  "source_zip_size_bytes": 464332969,
+  "source_zip_sha256": "0a39d20b232269922c2e999180267eb8e269c7f379324702b1c7c9c6acb676b5",
+  "nested_results_zip": "stage2_smoke_results.zip",
+  "nested_results_zip_size_bytes": 45072082,
+  "nested_results_zip_sha256": "3d35b42bbbd1eede2c265f31bb7767921c6ee85acf707a99a711ced59d96bb8d",
+  "nested_matches_outer_entries": true,
+  "source_commit": "93dafbe9c53f16ae74051d3194eeb87b755f4dd4",
+  "source_branch": "repro/foundation-2026-12-25",
+  "source_git_dirty": false,
+  "bundle_provenance_sha256": "1589e6f3ad6281452de8340143c234ad083bb959977ce467768ca48e40303f14",
+  "bundle_created_utc": "2026-12-25T13:30:59.388939+00:00",
+  "run_started_utc": "2026-12-25T13:54:57.259585+00:00",
+  "run_completed_utc": "2026-12-25T13:56:44.885246+00:00",
+  "pipeline_duration_seconds": 107.626,
+  "duration_scope": "stage2_smoke_pipeline_only (stage2_env_manifest.created_utc to stage2_run_manifest.created_utc; excludes Kaggle notebook startup, pip installs, and pre-subprocess setup)",
+  "total_kaggle_runtime_seconds": "unknown",
+  "kaggle_provenance": {
+    "kaggle_notebook": "unknown",
+    "kaggle_notebook_version": "unknown",
+    "evidenced_input_repo_root": "/kaggle/input/datasets/dpheshanranasinghe/coco-tasks-repro-code/coco_tasks_repro_93dafbe",
+    "evidenced_output_dir": "/kaggle/working/stage2_smoke",
+    "evidenced_runtime_dir": "/kaggle/working/stage2_smoke/runtime",
+    "evidenced_detector_weights_dir": "/kaggle/working/stage2_smoke/runtime/weights",
+    "evidenced_ultralytics_config_dir": "/kaggle/working/stage2_smoke/runtime/ultralytics_config",
+    "provenance_note": "Raw archived outputs record Kaggle input/working/runtime paths only; Kaggle notebook name/slug and version are not evidenced in the archived artifacts."
+  },
+  "dataset_fingerprint": "0f6f03f350bd62b2a5c302c58e148ec6ab5d1fef441f37882bc3a6d34aab2def",
+  "split_fingerprint": "e5648f4c2bc934b8aae48aa332ca4915bcf3dcf9e50bfb4b600425233ebe89cc",
+  "smoke_subset_fingerprint": "48a39ec15c4efda43a5d843eb87f656bfde839e145d8423c4560f52f3b80436a",
+  "device": "cuda:0",
+  "hardware": {
+    "cpu_count": 4,
+    "cuda_available": true,
+    "gpu_count": 2,
+    "gpu_names": [
+      "Tesla T4",
+      "Tesla T4"
+    ],
+    "cuda_version": "13.0"
+  },
+  "packages": {
+    "python": "3.13.16",
+    "torch": "2.11.0+cu130",
+    "torchvision": "0.26.0+cu130",
+    "ultralytics": "8.3.100",
+    "ultralytics_version_pin_verified": true,
+    "open_clip": "4.3.0",
+    "pycocotools": "2.0.11",
+    "numpy": "2.1.1",
+    "PIL": "13.0.0",
+    "scipy": "1.16.3",
+    "sklearn": "1.6.1"
+  },
+  "encoder": {
+    "model_name": "MobileCLIP-S1",
+    "pretrained": "datacompdr",
+    "feature_dim": 512,
+    "weights_sha256_before": "746742d3efe1d17f7dd157d8d2e9f3b171df5173ac891a60f0b9f76e638cc7b9",
+    "weights_sha256_after": "746742d3efe1d17f7dd157d8d2e9f3b171df5173ac891a60f0b9f76e638cc7b9",
+    "encoder_frozen_verified": true,
+    "hf_repo_id": "apple/MobileCLIP-S1-OpenCLIP",
+    "hf_commit_hash": "59d35241939f6942255489b83c9068e48ebf57f8"
+  },
+  "subset_counts": {
+    "fit_unique_images": 64,
+    "unique_dev_images": 32,
+    "total_task_image_pairs": 78,
+    "dev_positive_pairs": 40,
+    "dev_negative_only_pairs": 37,
+    "dev_annotation_free_pairs": 1
+  },
+  "detector_cache": {
+    "scope": "smoke_dev_32_images_only",
+    "cache_fingerprint": "b959426da275f71bce7a765d3ca99d997b327316e58aa9c991e20fa50a62b580",
+    "coco_category_mapping_fingerprint": "b0b7d445dab10a35e4c69e173360a9d97a918c88bcbdc940e4f324edc6fc4f9a",
+    "candidate_ordering_rule": "sort_by(-score, round(x, 6), round(y, 6), round(w, 6), round(h, 6), yolo_class_id, coco_category_id)",
+    "detector": {
+      "detector_id": "yolov8n",
+      "adapter_class": "YOLOv8nDetectorAdapter",
+      "weights_name": "yolov8n.pt",
+      "weights_dir": "/kaggle/working/stage2_smoke/runtime/weights",
+      "runtime_dir": "/kaggle/working/stage2_smoke/runtime",
+      "ultralytics_config_dir": "/kaggle/working/stage2_smoke/runtime/ultralytics_config",
+      "weights_path": "/kaggle/working/stage2_smoke/runtime/weights/yolov8n.pt",
+      "weights_size_bytes": 6549796,
+      "weights_sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36",
+      "expected_weights_sha256": null,
+      "weights_pin_verified": false,
+      "ultralytics_version": "8.3.100",
+      "expected_ultralytics_version": "8.3.100",
+      "ultralytics_version_pin_verified": true,
+      "torch_version": "2.11.0+cu130",
+      "torchvision_version": "0.26.0+cu130",
+      "device": "cuda:0",
+      "settings": {
+        "conf": 0.2,
+        "iou": 0.7,
+        "imgsz": 640,
+        "max_det": 300,
+        "agnostic_nms": false,
+        "half": false,
+        "classes": null,
+        "device": "cuda:0"
+      }
+    },
+    "summary": {
+      "num_images": 32,
+      "total_candidates": 216,
+      "empty_candidate_images": [
+        400309
+      ],
+      "num_empty_candidate_images": 1,
+      "total_skipped_degenerate_boxes": 0,
+      "mean_candidates_per_image": 6.75
+    }
+  },
+  "crop_audit_ledger": {
+    "fit_superset_skipped_degenerate_boxes_count": 0,
+    "dev_gt_skipped_degenerate_boxes_count": 0,
+    "gt_encoding_extra_skipped_count": 0,
+    "detector_cache_skipped_degenerate_boxes_count": 0,
+    "cached_unique_gt_crops": 782,
+    "cached_unique_detector_crops": 216,
+    "silent_whole_image_fallback_used": false
+  },
+  "controlled_fit_only_configs": {
+    "legacy_s1_ggnn": {
+      "config_name": "legacy_s1_ggnn",
+      "variant_kind": "legacy",
+      "head_id": "ggnn_legacy",
+      "param_count": 854529,
+      "score_semantics": "prob_sigmoid_in_head",
+      "internal_confidence": true,
+      "external_confidence": true,
+      "loss_type": "bce",
+      "retain_negative_pairs": false,
+      "clean_fit_only_smoke_head": true,
+      "diagnostic_smoke_only": true,
+      "training": {
+        "max_steps": 100,
+        "resume_check_step": 50,
+        "all_losses_finite": true,
+        "all_grads_finite": true,
+        "first_loss": 0.6870228052139282,
+        "final_loss": 0.5015008449554443,
+        "max_param_delta_from_init": 0.07606221735477448
+      },
+      "negative_pair_retention_audit": {
+        "retain_negative_pairs": false,
+        "fit_declared_negative_only_pairs": 67,
+        "fit_dropped_negative_only_pairs": 67,
+        "fit_retained_negative_only_pairs": 0,
+        "fit_retained_positive_pairs": 57,
+        "steps_on_negative_only_pairs": 0,
+        "steps_on_positive_pairs": 100,
+        "verified": true
+      },
+      "reload_parity": {
+        "reload_parity_passed": true,
+        "max_abs_param_diff": 0.0,
+        "max_abs_probe_diff": 0.0,
+        "mutated_contract_rejected": true
+      },
+      "resume_parity": {
+        "resume_parity_passed": true,
+        "resume_check_step": 50,
+        "max_abs_step_loss_diff": 0.0,
+        "max_abs_final_param_diff": 0.0
+      },
+      "gt_dev_diagnostic_eval": {
+        "eval_mode": "smoke_dev_gt_boxes_diagnostic_only",
+        "diagnostic_smoke_only": true,
+        "official_test_evaluated": false,
+        "unique_dev_images": 32,
+        "total_task_image_pairs": 78,
+        "macro_ap50": 0.35541711523070074,
+        "macro_ap_coco": 0.3554171152307008,
+        "top1_success_positive": 0.3,
+        "negative_false_selection_rate": 0.9736842105263158
+      },
+      "detector_dev_diagnostic_eval": {
+        "eval_mode": "detector_boxes",
+        "diagnostic_smoke_only": true,
+        "official_test_evaluated": false,
+        "unique_dev_images": 32,
+        "total_task_image_pairs": 78,
+        "macro_ap50": 0.19971148756911816,
+        "macro_ap_coco": 0.16362624108210536,
+        "oracle_minus_head_macro_ap50": 0.3526223172399342,
+        "preferred_proposal_image_recall": 0.65,
+        "oracle_preferred_instance_recall": 0.5223880597014925,
+        "conditional_selection_accuracy": 0.2692307692307692,
+        "top1_success_positive": 0.175,
+        "hits": 7,
+        "candidate_available_pairs": 26,
+        "positive_pairs": 40,
+        "negative_false_selections": 37,
+        "negative_correct_abstentions": 1,
+        "negative_false_selection_rate": 0.9736842105263158
+      }
+    },
+    "variant_b_s1_film_retain_neg": {
+      "config_name": "variant_b_s1_film_retain_neg",
+      "variant_kind": "experimental_variant",
+      "head_id": "film_legacy",
+      "param_count": 690177,
+      "score_semantics": "prob_sigmoid_in_head",
+      "internal_confidence": true,
+      "external_confidence": true,
+      "loss_type": "bce",
+      "retain_negative_pairs": true,
+      "clean_fit_only_smoke_head": true,
+      "diagnostic_smoke_only": true,
+      "training": {
+        "max_steps": 100,
+        "resume_check_step": 50,
+        "all_losses_finite": true,
+        "all_grads_finite": true,
+        "first_loss": 0.661856472492218,
+        "final_loss": 0.03017914667725563,
+        "max_param_delta_from_init": 0.06607282906770706
+      },
+      "negative_pair_retention_audit": {
+        "retain_negative_pairs": true,
+        "fit_declared_negative_only_pairs": 67,
+        "fit_dropped_negative_only_pairs": 0,
+        "fit_retained_negative_only_pairs": 67,
+        "fit_retained_positive_pairs": 57,
+        "steps_on_negative_only_pairs": 53,
+        "steps_on_positive_pairs": 47,
+        "verified": true
+      },
+      "reload_parity": {
+        "reload_parity_passed": true,
+        "max_abs_param_diff": 0.0,
+        "max_abs_probe_diff": 0.0,
+        "mutated_contract_rejected": true
+      },
+      "resume_parity": {
+        "resume_parity_passed": true,
+        "resume_check_step": 50,
+        "max_abs_step_loss_diff": 0.0,
+        "max_abs_final_param_diff": 0.0
+      },
+      "gt_dev_diagnostic_eval": {
+        "eval_mode": "smoke_dev_gt_boxes_diagnostic_only",
+        "diagnostic_smoke_only": true,
+        "official_test_evaluated": false,
+        "unique_dev_images": 32,
+        "total_task_image_pairs": 78,
+        "macro_ap50": 0.2867108313841759,
+        "macro_ap_coco": 0.28671083138417586,
+        "top1_success_positive": 0.375,
+        "negative_false_selection_rate": 0.9736842105263158
+      },
+      "detector_dev_diagnostic_eval": {
+        "eval_mode": "detector_boxes",
+        "diagnostic_smoke_only": true,
+        "official_test_evaluated": false,
+        "unique_dev_images": 32,
+        "total_task_image_pairs": 78,
+        "macro_ap50": 0.15845403891629042,
+        "macro_ap_coco": 0.13187823622980113,
+        "oracle_minus_head_macro_ap50": 0.39387976589276197,
+        "preferred_proposal_image_recall": 0.65,
+        "oracle_preferred_instance_recall": 0.5223880597014925,
+        "conditional_selection_accuracy": 0.3076923076923077,
+        "top1_success_positive": 0.2,
+        "hits": 8,
+        "candidate_available_pairs": 26,
+        "positive_pairs": 40,
+        "negative_false_selections": 37,
+        "negative_correct_abstentions": 1,
+        "negative_false_selection_rate": 0.9736842105263158
+      }
+    },
+    "variant_c_s1_film_ext_conf": {
+      "config_name": "variant_c_s1_film_ext_conf",
+      "variant_kind": "experimental_variant",
+      "head_id": "film_ext_conf",
+      "param_count": 690177,
+      "score_semantics": "logits_bce_with_logits",
+      "internal_confidence": false,
+      "external_confidence": true,
+      "loss_type": "bce_with_logits",
+      "retain_negative_pairs": true,
+      "clean_fit_only_smoke_head": true,
+      "diagnostic_smoke_only": true,
+      "training": {
+        "max_steps": 100,
+        "resume_check_step": 50,
+        "all_losses_finite": true,
+        "all_grads_finite": true,
+        "first_loss": 0.661856472492218,
+        "final_loss": 0.030179142951965332,
+        "max_param_delta_from_init": 0.06607283651828766
+      },
+      "negative_pair_retention_audit": {
+        "retain_negative_pairs": true,
+        "fit_declared_negative_only_pairs": 67,
+        "fit_dropped_negative_only_pairs": 0,
+        "fit_retained_negative_only_pairs": 67,
+        "fit_retained_positive_pairs": 57,
+        "steps_on_negative_only_pairs": 53,
+        "steps_on_positive_pairs": 47,
+        "verified": true
+      },
+      "reload_parity": {
+        "reload_parity_passed": true,
+        "max_abs_param_diff": 0.0,
+        "max_abs_probe_diff": 0.0,
+        "mutated_contract_rejected": true
+      },
+      "resume_parity": {
+        "resume_parity_passed": true,
+        "resume_check_step": 50,
+        "max_abs_step_loss_diff": 0.0,
+        "max_abs_final_param_diff": 0.0
+      },
+      "gt_dev_diagnostic_eval": {
+        "eval_mode": "smoke_dev_gt_boxes_diagnostic_only",
+        "diagnostic_smoke_only": true,
+        "official_test_evaluated": false,
+        "unique_dev_images": 32,
+        "total_task_image_pairs": 78,
+        "macro_ap50": 0.2867108313841759,
+        "macro_ap_coco": 0.28671083138417586,
+        "top1_success_positive": 0.375,
+        "negative_false_selection_rate": 0.9736842105263158
+      },
+      "detector_dev_diagnostic_eval": {
+        "eval_mode": "detector_boxes",
+        "diagnostic_smoke_only": true,
+        "official_test_evaluated": false,
+        "unique_dev_images": 32,
+        "total_task_image_pairs": 78,
+        "macro_ap50": 0.14473358070767822,
+        "macro_ap_coco": 0.11728356013078382,
+        "oracle_minus_head_macro_ap50": 0.40760022410137414,
+        "preferred_proposal_image_recall": 0.65,
+        "oracle_preferred_instance_recall": 0.5223880597014925,
+        "conditional_selection_accuracy": 0.15384615384615385,
+        "top1_success_positive": 0.1,
+        "hits": 4,
+        "candidate_available_pairs": 26,
+        "positive_pairs": 40,
+        "negative_false_selections": 37,
+        "negative_correct_abstentions": 1,
+        "negative_false_selection_rate": 0.9736842105263158
+      }
+    }
+  },
+  "bc_gt_equivalence": {
+    "atol": 1e-05,
+    "max_param_atol": 0.001,
+    "identical_weights_atol": 1e-06,
+    "compared_steps": 100,
+    "compared_gt_dev_boxes": 703,
+    "max_abs_init_param_diff": 0.0,
+    "max_abs_step_loss_diff": 1.1920928955078125e-07,
+    "mean_abs_final_param_diff": 2.296202802311352e-09,
+    "max_abs_final_param_diff": 4.366040229797363e-06,
+    "max_abs_gt_dev_prob_diff": 5.960464477539063e-08,
+    "max_abs_gt_dev_score_diff": 5.960464477539063e-08,
+    "max_abs_gt_dev_macro_ap50_diff": 0.0,
+    "identical_weights_max_abs_gt_dev_prob_diff": 0.0,
+    "identical_weights_max_abs_gt_dev_score_diff": 0.0,
+    "bc_gt_equivalence_passed": true,
+    "note": "On GT boxes (det_scores == 1.0), B (Sigmoid+BCE, internal+external conf) and C (logits+BCEWithLogits, external-only conf) are mathematically equivalent. Single-weight max_abs_final_param_diff uses max_param_atol=1e-3 to allow benign Adam 1/(sqrt(v)+1e-8) amplification of 1-ULP float32 gradient differences on near-zero ReLU units while step losses, mean param diff, and GT dev scores must all stay within tight atol=1e-5."
+  },
+  "bc_detector_divergence": {
+    "min_divergence_threshold": 1e-06,
+    "total_scored_candidates": 586,
+    "num_non_unit_conf_candidates": 586,
+    "num_unit_conf_candidates": 0,
+    "min_non_unit_conf": 0.2001965343952179,
+    "max_non_unit_conf": 0.9655452370643616,
+    "max_abs_detector_prob_diff": 0.2527698762714863,
+    "max_abs_detector_score_diff": 0.06345580145716667,
+    "mean_abs_detector_score_diff": 0.042221577126062365,
+    "identical_weights_max_abs_detector_score_diff": 0.06345579400658607,
+    "unit_conf_max_abs_detector_score_diff": null,
+    "bc_detector_divergence_observed": true
+  },
+  "oracle_detector_dev_diagnostic": {
+    "eval_mode": "detector_boxes_oracle_selection",
+    "diagnostic_smoke_only": true,
+    "official_test_evaluated": false,
+    "unique_dev_images": 32,
+    "total_task_image_pairs": 78,
+    "macro_ap50": 0.5523338048090524,
+    "macro_ap_coco": 0.395049504950495,
+    "preferred_proposal_image_recall": 0.65,
+    "oracle_preferred_instance_recall": 0.5223880597014925,
+    "conditional_selection_accuracy": 1.0,
+    "top1_success_positive": 0.65,
+    "hits": 26,
+    "candidate_available_pairs": 26,
+    "positive_pairs": 40,
+    "negative_false_selections": 0,
+    "negative_correct_abstentions": 38,
+    "negative_false_selection_rate": 0.0,
+    "empty_candidate_unique_images": 1,
+    "empty_candidate_pairs": 1,
+    "total_candidates": 586
+  },
+  "historical_compat_checkpoint_enabled": false,
+  "historical_compatibility_diagnostic": null,
+  "files": {
+    "stage2_run_manifest.json": {
+      "archive_path": "stage2_smoke/stage2_run_manifest.json",
+      "size_bytes": 11413,
+      "sha256": "7a9b7c5eb8bd44364897bafb29c5a5f040f07fbb9482804ad1880e28b539bbd5",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": false,
+      "note": "Primary Stage-2 run manifest; verified directly against nested and outer zips."
+    },
+    "stage2_env_manifest.json": {
+      "archive_path": "stage2_smoke/stage2_env_manifest.json",
+      "size_bytes": 4742,
+      "sha256": "b814b6ca70faa76610d450795047ab49dbcdc827aca0ec60cdf5be2f0059b77a",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "stage2_env_manifest"
+    },
+    "stage2_matrix_summary.json": {
+      "archive_path": "stage2_smoke/stage2_matrix_summary.json",
+      "size_bytes": 17834,
+      "sha256": "90ae938bbf7580e43889a610db69bff5ac4e8a43ef7504dfc18fc7bd1d8edac7",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "stage2_matrix_summary"
+    },
+    "oracle_detector_dev_eval.json": {
+      "archive_path": "stage2_smoke/oracle_detector_dev_eval.json",
+      "size_bytes": 37195,
+      "sha256": "e20024b3f2ebe50fa1d2dafbbb6bd55595908b6d25247a671631731ed580737e",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "oracle_detector_dev_eval"
+    },
+    "stage2_subprocess.log": {
+      "archive_path": "stage2_smoke/stage2_subprocess.log",
+      "size_bytes": 5413,
+      "sha256": "305fff33501825928629131e4079cc6dac6078fba2b2974a95d1e1e23be18d36",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": false,
+      "note": "Notebook subprocess stdout/stderr capture; verified directly against nested and outer zips."
+    },
+    "torch_constraints.txt": {
+      "archive_path": "stage2_smoke/torch_constraints.txt",
+      "size_bytes": 46,
+      "sha256": "7120835868026168fd513e3e6b776c2db71a626cfc2776135f103687fb26f154",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": false,
+      "note": "Pinned CUDA torch/torchvision pip constraints generated by notebook; verified directly against nested and outer zips."
+    },
+    "configs/legacy_s1_ggnn/config.json": {
+      "archive_path": "stage2_smoke/configs/legacy_s1_ggnn/config.json",
+      "size_bytes": 672,
+      "sha256": "f34e18b53d0facc9c7abe0fc2f45ba3b8f6ae82973d65f91ea36b863ad353634",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "legacy_s1_ggnn__config"
+    },
+    "configs/legacy_s1_ggnn/step_log.json": {
+      "archive_path": "stage2_smoke/configs/legacy_s1_ggnn/step_log.json",
+      "size_bytes": 31297,
+      "sha256": "cda4d699a6c0ec625565793a0f5e651b68c46ad5047a57b117f338fb70863a61",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "legacy_s1_ggnn__step_log"
+    },
+    "configs/legacy_s1_ggnn/gt_dev_eval.json": {
+      "archive_path": "stage2_smoke/configs/legacy_s1_ggnn/gt_dev_eval.json",
+      "size_bytes": 27764,
+      "sha256": "10294761048fd354085da66f91baaf569ba772ba30c659653a42161ef3147386",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "legacy_s1_ggnn__gt_dev_eval"
+    },
+    "configs/legacy_s1_ggnn/detector_dev_eval.json": {
+      "archive_path": "stage2_smoke/configs/legacy_s1_ggnn/detector_dev_eval.json",
+      "size_bytes": 36729,
+      "sha256": "4e91707c06abfebdc8ded4ee768c6cc82674e1941a6269c767386a58ecf66679",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "legacy_s1_ggnn__detector_dev_eval"
+    },
+    "configs/variant_b_s1_film_retain_neg/config.json": {
+      "archive_path": "stage2_smoke/configs/variant_b_s1_film_retain_neg/config.json",
+      "size_bytes": 699,
+      "sha256": "e64e539f61ac0b4ed5d1c6f886bf02e76eac567195d6b44c928d4c61742d6aab",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "variant_b_s1_film_retain_neg__config"
+    },
+    "configs/variant_b_s1_film_retain_neg/step_log.json": {
+      "archive_path": "stage2_smoke/configs/variant_b_s1_film_retain_neg/step_log.json",
+      "size_bytes": 31603,
+      "sha256": "a1c31f86a66b2e58952104a3a89fa72df676fb4ca7cbf896473416886c06c62f",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "variant_b_s1_film_retain_neg__step_log"
+    },
+    "configs/variant_b_s1_film_retain_neg/gt_dev_eval.json": {
+      "archive_path": "stage2_smoke/configs/variant_b_s1_film_retain_neg/gt_dev_eval.json",
+      "size_bytes": 27860,
+      "sha256": "a03fba5433ea5b0ec080c957f668b489d7019c7044f62f94ed56676a5a96d519",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "variant_b_s1_film_retain_neg__gt_dev_eval"
+    },
+    "configs/variant_b_s1_film_retain_neg/detector_dev_eval.json": {
+      "archive_path": "stage2_smoke/configs/variant_b_s1_film_retain_neg/detector_dev_eval.json",
+      "size_bytes": 36811,
+      "sha256": "794c44db73c9e9e665e2bc59b10bb6ebe066257f85d41b45ae27cc3404f65efb",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "variant_b_s1_film_retain_neg__detector_dev_eval"
+    },
+    "configs/variant_c_s1_film_ext_conf/config.json": {
+      "archive_path": "stage2_smoke/configs/variant_c_s1_film_ext_conf/config.json",
+      "size_bytes": 714,
+      "sha256": "baeb2341d97fa4414c1f95983094775fd91d5ea80f4fe280e38b9d2f7c8efff7",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "variant_c_s1_film_ext_conf__config"
+    },
+    "configs/variant_c_s1_film_ext_conf/step_log.json": {
+      "archive_path": "stage2_smoke/configs/variant_c_s1_film_ext_conf/step_log.json",
+      "size_bytes": 31599,
+      "sha256": "f5caa5f8a936f6a6bb80fa508a21793f8de07ee0c4232c14dbcad4d2640959d6",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "variant_c_s1_film_ext_conf__step_log"
+    },
+    "configs/variant_c_s1_film_ext_conf/gt_dev_eval.json": {
+      "archive_path": "stage2_smoke/configs/variant_c_s1_film_ext_conf/gt_dev_eval.json",
+      "size_bytes": 27860,
+      "sha256": "cbfedf4a19138329f769f4e119be8c6debe33df0cca346c01384dae7b808609c",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "variant_c_s1_film_ext_conf__gt_dev_eval"
+    },
+    "configs/variant_c_s1_film_ext_conf/detector_dev_eval.json": {
+      "archive_path": "stage2_smoke/configs/variant_c_s1_film_ext_conf/detector_dev_eval.json",
+      "size_bytes": 36714,
+      "sha256": "c0e7f537cbadb9866a473da2fdeb45f5949a2610990c3c65ad2508d5b454d289",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "variant_c_s1_film_ext_conf__detector_dev_eval"
+    }
+  },
+  "excluded_artifacts": {
+    "configs/legacy_s1_ggnn/checkpoint_step50.pt": {
+      "archive_path": "stage2_smoke/configs/legacy_s1_ggnn/checkpoint_step50.pt",
+      "size_bytes": 10284548,
+      "sha256": "243a9ab12d828b35d096b428501a0483e1537612ff72416c4cc2a193f2f5b781",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "legacy_s1_ggnn__checkpoint_mid",
+      "reason": "Heavy binary Stage-2 smoke checkpoint kept out of git; retained in external results.zip and nested stage2_smoke_results.zip."
+    },
+    "configs/legacy_s1_ggnn/checkpoint_final.pt": {
+      "archive_path": "stage2_smoke/configs/legacy_s1_ggnn/checkpoint_final.pt",
+      "size_bytes": 10284491,
+      "sha256": "1f5a733fadd2558a2c6c721d1b3c700164365f953dc4f1cb44c2e21728450bed",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "legacy_s1_ggnn__checkpoint_final",
+      "reason": "Heavy binary Stage-2 smoke checkpoint kept out of git; retained in external results.zip and nested stage2_smoke_results.zip."
+    },
+    "configs/variant_b_s1_film_retain_neg/checkpoint_step50.pt": {
+      "archive_path": "stage2_smoke/configs/variant_b_s1_film_retain_neg/checkpoint_step50.pt",
+      "size_bytes": 8314940,
+      "sha256": "2c06661b17b647db4abc1757eb2a4ce5a495e89c34dc6d46fa5815c41fb12666",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "variant_b_s1_film_retain_neg__checkpoint_mid",
+      "reason": "Heavy binary Stage-2 smoke checkpoint kept out of git; retained in external results.zip and nested stage2_smoke_results.zip."
+    },
+    "configs/variant_b_s1_film_retain_neg/checkpoint_final.pt": {
+      "archive_path": "stage2_smoke/configs/variant_b_s1_film_retain_neg/checkpoint_final.pt",
+      "size_bytes": 8314875,
+      "sha256": "066f569df4cd1a39e858e3e5a7eafe2ca7f71308334d66721a05b12b01617bb0",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "variant_b_s1_film_retain_neg__checkpoint_final",
+      "reason": "Heavy binary Stage-2 smoke checkpoint kept out of git; retained in external results.zip and nested stage2_smoke_results.zip."
+    },
+    "configs/variant_c_s1_film_ext_conf/checkpoint_step50.pt": {
+      "archive_path": "stage2_smoke/configs/variant_c_s1_film_ext_conf/checkpoint_step50.pt",
+      "size_bytes": 8314876,
+      "sha256": "76612564ec6da386f2b0cd4a523bdfd166746cacae71327eb7d91ca7831cd7c5",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "variant_c_s1_film_ext_conf__checkpoint_mid",
+      "reason": "Heavy binary Stage-2 smoke checkpoint kept out of git; retained in external results.zip and nested stage2_smoke_results.zip."
+    },
+    "configs/variant_c_s1_film_ext_conf/checkpoint_final.pt": {
+      "archive_path": "stage2_smoke/configs/variant_c_s1_film_ext_conf/checkpoint_final.pt",
+      "size_bytes": 8314811,
+      "sha256": "2aedc49d1a3a9f12a6a8e4f4ed30f5223f829889f5c4058ca65264d66a79fb43",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "variant_c_s1_film_ext_conf__checkpoint_final",
+      "reason": "Heavy binary Stage-2 smoke checkpoint kept out of git; retained in external results.zip and nested stage2_smoke_results.zip."
+    },
+    "smoke_dev_yolov8n_cache.json": {
+      "archive_path": "stage2_smoke/smoke_dev_yolov8n_cache.json",
+      "size_bytes": 85314,
+      "sha256": "d725297dd8e91c0d91fd0d22cf02daf08e026db17abf70b0832417c3e9527be6",
+      "verified_against_nested_zip": true,
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": true,
+      "manifest_artifact_key": "smoke_dev_yolov8n_cache",
+      "cache_fingerprint": "b959426da275f71bce7a765d3ca99d997b327316e58aa9c991e20fa50a62b580",
+      "reason": "YOLOv8n smoke-dev candidate cache kept outside git per cache-exclusion policy; verified size, SHA256, cache_fingerprint, detector settings, and summary stats recorded above."
+    },
+    "stage2_smoke_results.zip": {
+      "archive_path": "stage2_smoke_results.zip",
+      "size_bytes": 45072082,
+      "sha256": "3d35b42bbbd1eede2c265f31bb7767921c6ee85acf707a99a711ced59d96bb8d",
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": false,
+      "reason": "Nested Kaggle output bundle archive (~45.1 MB) kept outside git."
+    },
+    "runtime/weights/yolov8n.pt": {
+      "archive_path": "stage2_smoke/runtime/weights/yolov8n.pt",
+      "size_bytes": 6549796,
+      "sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36",
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": false,
+      "reason": "Downloaded YOLOv8n detector weights (~6.5 MB) kept outside git; SHA256 recorded for future pinning."
+    },
+    "runtime/hf_cache/mobileclip_s1_blob": {
+      "archive_path": "stage2_smoke/runtime/hf_cache/hub/blobs/45/45d37351a488001ecaa451cb4d72ddf50100df4e67972edcd4ced38048360b65",
+      "size_bytes": 340443476,
+      "sha256": "4c44cc904a37444bed045b0498c9917711e5c9076aff3988f3946326238b959e",
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": false,
+      "reason": "Downloaded MobileCLIP-S1 HuggingFace cache weight blob (~340.4 MB) kept outside git."
+    },
+    "runtime/other_cache_and_config_files": {
+      "file_count": 10,
+      "total_size_bytes": 115209,
+      "archive_paths": [
+        "stage2_smoke/runtime/hf_cache/.agent_harnesses.json",
+        "stage2_smoke/runtime/hf_cache/hub/.locks/models--apple--MobileCLIP-S1-OpenCLIP/4c44cc904a37444bed045b0498c9917711e5c9076aff3988f3946326238b959e.lock",
+        "stage2_smoke/runtime/hf_cache/hub/CACHEDIR.TAG",
+        "stage2_smoke/runtime/hf_cache/hub/blobs/.huggingface-shared-blobs",
+        "stage2_smoke/runtime/hf_cache/hub/blobs/45/45d37351a488001ecaa451cb4d72ddf50100df4e67972edcd4ced38048360b65.lock",
+        "stage2_smoke/runtime/hf_cache/hub/blobs/45/45d37351a488001ecaa451cb4d72ddf50100df4e67972edcd4ced38048360b65.refs",
+        "stage2_smoke/runtime/hf_cache/hub/models--apple--MobileCLIP-S1-OpenCLIP/refs/main",
+        "stage2_smoke/runtime/hf_cache/xet/logs/xet_20261225T135530620+0000_84.log",
+        "stage2_smoke/runtime/mpl_config/fontlist-v390.json",
+        "stage2_smoke/runtime/ultralytics_config/settings.json"
+      ],
+      "verified_against_outer_zip": true,
+      "verified_against_stage2_run_manifest": false,
+      "reason": "Runtime HuggingFace/xet/matplotlib/ultralytics cache, metadata, and lock files under stage2_smoke/runtime/ kept outside git."
+    }
+  }
+}

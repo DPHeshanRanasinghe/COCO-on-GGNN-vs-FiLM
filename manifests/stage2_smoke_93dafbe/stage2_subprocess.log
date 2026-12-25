@@ -1,0 +1,42 @@
+[smoke_stage2] Verified split (e5648f4c2bc9) and saved smoke subset (48a39ec15c4e): fit=64, dev=32, official_test=DISABLED
+[smoke_stage2] Loading ONE shared frozen encoder MobileCLIP-S1 (datacompdr) on cuda:0
+[smoke_stage2] Encoding 14 task prompts and caching shared GT crop embeddings once
+[smoke_stage2] Cached 782 unique GT crop embeddings; frozen encoder hash verified
+[smoke_stage2] [legacy_s1_ggnn] Training head_id=ggnn_legacy (params=854529, retain_neg=False, fit_retained=57, dropped_neg=67, max_steps=100)
+[smoke_stage2] [legacy_s1_ggnn] Step 1/100: loss=0.687023, grad_norm=0.296853, task=10, pair_type=positive
+[smoke_stage2] [legacy_s1_ggnn] Step 25/100: loss=0.593143, grad_norm=0.083191, task=10, pair_type=positive
+[smoke_stage2] [legacy_s1_ggnn] Step 50/100: loss=0.600207, grad_norm=0.617029, task=3, pair_type=positive
+[smoke_stage2] [legacy_s1_ggnn] Step 75/100: loss=0.426963, grad_norm=0.331487, task=11, pair_type=positive
+[smoke_stage2] [legacy_s1_ggnn] Step 100/100: loss=0.501501, grad_norm=0.760022, task=2, pair_type=positive
+[smoke_stage2] [legacy_s1_ggnn] Passed reload (0.0), resume (0.00e+00/0.00e+00), neg_retention=0 neg steps, GT dev diagnostic macro_ap50=0.3554
+[smoke_stage2] [variant_b_s1_film_retain_neg] Training head_id=film_legacy (params=690177, retain_neg=True, fit_retained=124, dropped_neg=0, max_steps=100)
+[smoke_stage2] [variant_b_s1_film_retain_neg] Step 1/100: loss=0.661856, grad_norm=0.376432, task=2, pair_type=positive
+[smoke_stage2] [variant_b_s1_film_retain_neg] Step 25/100: loss=0.275169, grad_norm=0.895513, task=4, pair_type=negative_only
+[smoke_stage2] [variant_b_s1_film_retain_neg] Step 50/100: loss=0.452124, grad_norm=0.143326, task=3, pair_type=positive
+[smoke_stage2] [variant_b_s1_film_retain_neg] Step 75/100: loss=0.617819, grad_norm=0.557187, task=4, pair_type=positive
+[smoke_stage2] [variant_b_s1_film_retain_neg] Step 100/100: loss=0.030179, grad_norm=0.294556, task=9, pair_type=negative_only
+[smoke_stage2] [variant_b_s1_film_retain_neg] Passed reload (0.0), resume (0.00e+00/0.00e+00), neg_retention=53 neg steps, GT dev diagnostic macro_ap50=0.2867
+[smoke_stage2] [variant_c_s1_film_ext_conf] Training head_id=film_ext_conf (params=690177, retain_neg=True, fit_retained=124, dropped_neg=0, max_steps=100)
+[smoke_stage2] [variant_c_s1_film_ext_conf] Step 1/100: loss=0.661856, grad_norm=0.376432, task=2, pair_type=positive
+[smoke_stage2] [variant_c_s1_film_ext_conf] Step 25/100: loss=0.275170, grad_norm=0.895513, task=4, pair_type=negative_only
+[smoke_stage2] [variant_c_s1_film_ext_conf] Step 50/100: loss=0.452124, grad_norm=0.143326, task=3, pair_type=positive
+[smoke_stage2] [variant_c_s1_film_ext_conf] Step 75/100: loss=0.617819, grad_norm=0.557187, task=4, pair_type=positive
+[smoke_stage2] [variant_c_s1_film_ext_conf] Step 100/100: loss=0.030179, grad_norm=0.294556, task=9, pair_type=negative_only
+[smoke_stage2] [variant_c_s1_film_ext_conf] Passed reload (0.0), resume (0.00e+00/0.00e+00), neg_retention=53 neg steps, GT dev diagnostic macro_ap50=0.2867
+[smoke_stage2] B vs C GT-confidence equivalence PASSED: init_diff=0.0e+00, step_loss_diff=1.19e-07, gt_score_diff=5.96e-08, mean_param_diff=2.30e-09, max_param_diff=4.37e-06
+[smoke_stage2] Initializing pinned YOLOv8n detector (yolov8n.pt, conf=0.2, device=cuda:0, weights_dir=/kaggle/working/stage2_smoke/runtime/weights)
+Downloading https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n.pt to '/kaggle/working/stage2_smoke/runtime/weights/yolov8n.pt'...
+
+  0%|          | 0.00/6.25M [00:00<?, ?B/s]
+100%|██████████| 6.25M/6.25M [00:00<00:00, 85.8MB/s]
+[smoke_stage2] Building common detector candidate cache strictly for 32 smoke-dev images
+[smoke_stage2] Verified common candidate cache (b959426da275): images=32, total_candidates=216, empty_images=1
+[smoke_stage2] Encoding unique detector candidate crops once with frozen encoder
+[smoke_stage2] Cached 216 unique detector crop embeddings; frozen encoder hash verified
+[smoke_stage2] [legacy_s1_ggnn] Detector-box dev diagnostic eval: macro_ap50=0.1997, top1_pos=0.175, cond_sel=0.2692307692307692, neg_fsr=0.9736842105263158
+[smoke_stage2] [variant_b_s1_film_retain_neg] Detector-box dev diagnostic eval: macro_ap50=0.1585, top1_pos=0.2, cond_sel=0.3076923076923077, neg_fsr=0.9736842105263158
+[smoke_stage2] [variant_c_s1_film_ext_conf] Detector-box dev diagnostic eval: macro_ap50=0.1447, top1_pos=0.1, cond_sel=0.15384615384615385, neg_fsr=0.9736842105263158
+[smoke_stage2] B vs C detector confidence divergence PASSED: non_unit_cands=586, max_score_diff=0.063456, identical_weights_max_score_diff=0.063456
+[smoke_stage2] Oracle selection diagnostic PASSED: macro_ap50=0.5523, proposal_recall=0.65, oracle_inst_recall=0.5223880597014925, cond_sel=1.0, neg_fsr=0.0
+[smoke_stage2] Exported Stage-2 manifest & 22 artifacts to /kaggle/working/stage2_smoke
+{"status": "passed", "output_dir": "/kaggle/working/stage2_smoke", "manifest_path": "/kaggle/working/stage2_smoke/stage2_run_manifest.json", "official_test_evaluated": false, "diagnostic_smoke_only": true, "contains_benchmark_results": false, "encoder_frozen_verified": true, "bc_gt_equivalence_passed": true, "bc_detector_divergence_observed": true, "candidate_cache_fingerprint": "b959426da275f71bce7a765d3ca99d997b327316e58aa9c991e20fa50a62b580", "oracle_detector_dev_macro_ap50_diagnostic_only": 0.5523338048090524}

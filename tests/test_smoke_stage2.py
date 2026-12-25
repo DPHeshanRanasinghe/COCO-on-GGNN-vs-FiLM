@@ -32,6 +32,14 @@ from taskbench.validate_data import compute_split_fingerprint
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STAGE2_NOTEBOOK = REPO_ROOT / "notebooks" / "02_kaggle_gpu_smoke_stage2.ipynb"
 HISTORICAL_FILM_CKPT = REPO_ROOT / "FiLM" / "Outputs" / "film_final.pth"
+PREFLIGHT_EVIDENCE_PATH = (
+    REPO_ROOT / "manifests" / "preflight_150a540" / "PREFLIGHT_EVIDENCE.json"
+)
+STAGE1_EVIDENCE_PATH = (
+    REPO_ROOT / "manifests" / "gpu_smoke_685cb68" / "SMOKE_EVIDENCE.json"
+)
+STAGE2_EVIDENCE_DIR = REPO_ROOT / "manifests" / "stage2_smoke_93dafbe"
+STAGE2_EVIDENCE_PATH = STAGE2_EVIDENCE_DIR / "STAGE2_SMOKE_EVIDENCE.json"
 
 
 def _reject_non_finite(token: str):
@@ -921,8 +929,169 @@ class Stage2NotebookAndBundleTests(unittest.TestCase):
                 "manifests/preflight_150a540/grouped_split_seed42.json",
                 "manifests/gpu_smoke_685cb68/smoke_subset.json",
                 "manifests/gpu_smoke_685cb68/SMOKE_EVIDENCE.json",
+                "manifests/stage2_smoke_93dafbe/STAGE2_SMOKE_EVIDENCE.json",
+                "manifests/stage2_smoke_93dafbe/stage2_run_manifest.json",
+                "manifests/stage2_smoke_93dafbe/stage2_matrix_summary.json",
+                "manifests/stage2_smoke_93dafbe/oracle_detector_dev_eval.json",
             ):
                 self.assertIn(req, names, msg=f"Portable bundle missing {req}")
+            self.assertNotIn(
+                "manifests/stage2_smoke_93dafbe/smoke_dev_yolov8n_cache.json", names
+            )
+            self.assertFalse(any(n.endswith(".pt") for n in names))
+
+    def test_saved_stage2_smoke_evidence_integrity_and_continuity(self):
+        self.assertTrue(STAGE2_EVIDENCE_PATH.is_file())
+        ev = json.loads(
+            STAGE2_EVIDENCE_PATH.read_text(encoding="utf-8"),
+            parse_constant=_reject_non_finite,
+        )
+        preflight_ev = json.loads(
+            PREFLIGHT_EVIDENCE_PATH.read_text(encoding="utf-8"),
+            parse_constant=_reject_non_finite,
+        )
+        stage1_ev = json.loads(
+            STAGE1_EVIDENCE_PATH.read_text(encoding="utf-8"),
+            parse_constant=_reject_non_finite,
+        )
+
+        # Scope flags & provenance invariants.
+        self.assertEqual(
+            ev["evidence_type"], "bounded_stage2_gpu_smoke_diagnostic_only"
+        )
+        self.assertTrue(ev["diagnostic_smoke_only"])
+        self.assertTrue(ev["contains_diagnostic_model_metrics"])
+        self.assertFalse(ev["contains_benchmark_results"])
+        self.assertFalse(ev["contains_official_test_results"])
+        self.assertFalse(ev["official_test_evaluated"])
+        self.assertFalse(ev["historical_compat_checkpoint_enabled"])
+        self.assertIsNone(ev["historical_compatibility_diagnostic"])
+        self.assertEqual(
+            ev["source_commit"], "93dafbe9c53f16ae74051d3194eeb87b755f4dd4"
+        )
+        self.assertFalse(ev["source_git_dirty"])
+        self.assertTrue(ev["nested_matches_outer_entries"])
+        self.assertEqual(ev["kaggle_provenance"]["kaggle_notebook"], "unknown")
+        self.assertEqual(ev["kaggle_provenance"]["kaggle_notebook_version"], "unknown")
+        self.assertIsInstance(ev["pipeline_duration_seconds"], float)
+        self.assertIn("stage2_smoke_pipeline_only", ev["duration_scope"])
+        self.assertEqual(ev["total_kaggle_runtime_seconds"], "unknown")
+        self.assertTrue(ev["packages"]["ultralytics_version_pin_verified"])
+        self.assertEqual(ev["packages"]["ultralytics"], "8.3.100")
+
+        # Preflight & Stage-1 continuity.
+        self.assertEqual(
+            ev["dataset_fingerprint"], preflight_ev["dataset_fingerprint"]
+        )
+        self.assertEqual(ev["split_fingerprint"], preflight_ev["split_fingerprint"])
+        self.assertEqual(
+            ev["smoke_subset_fingerprint"], stage1_ev["smoke_subset_fingerprint"]
+        )
+        self.assertEqual(ev["subset_counts"]["unique_dev_images"], 32)
+        self.assertEqual(ev["subset_counts"]["total_task_image_pairs"], 78)
+        self.assertTrue(ev["encoder"]["encoder_frozen_verified"])
+        self.assertEqual(
+            ev["encoder"]["weights_sha256_before"],
+            ev["encoder"]["weights_sha256_after"],
+        )
+        self.assertEqual(
+            ev["encoder"]["weights_sha256_before"],
+            stage1_ev["encoder"]["weights_sha256_before"],
+        )
+
+        # Controlled configs, B-vs-C equivalence/divergence, and oracle invariants.
+        controlled = ev["controlled_fit_only_configs"]
+        self.assertEqual(
+            set(controlled.keys()),
+            {
+                "legacy_s1_ggnn",
+                "variant_b_s1_film_retain_neg",
+                "variant_c_s1_film_ext_conf",
+            },
+        )
+        for cfg_name, info in controlled.items():
+            self.assertTrue(info["clean_fit_only_smoke_head"], msg=cfg_name)
+            self.assertTrue(info["diagnostic_smoke_only"], msg=cfg_name)
+            self.assertTrue(info["training"]["all_losses_finite"], msg=cfg_name)
+            self.assertTrue(info["training"]["all_grads_finite"], msg=cfg_name)
+            self.assertTrue(info["reload_parity"]["reload_parity_passed"], msg=cfg_name)
+            self.assertTrue(info["resume_parity"]["resume_parity_passed"], msg=cfg_name)
+            self.assertEqual(info["gt_dev_diagnostic_eval"]["unique_dev_images"], 32)
+            self.assertEqual(info["gt_dev_diagnostic_eval"]["total_task_image_pairs"], 78)
+            self.assertEqual(info["detector_dev_diagnostic_eval"]["unique_dev_images"], 32)
+            self.assertEqual(
+                info["detector_dev_diagnostic_eval"]["total_task_image_pairs"], 78
+            )
+
+        self.assertTrue(ev["bc_gt_equivalence"]["bc_gt_equivalence_passed"])
+        self.assertTrue(ev["bc_detector_divergence"]["bc_detector_divergence_observed"])
+
+        oracle = ev["oracle_detector_dev_diagnostic"]
+        self.assertTrue(oracle["diagnostic_smoke_only"])
+        self.assertFalse(oracle["official_test_evaluated"])
+        self.assertEqual(oracle["unique_dev_images"], 32)
+        self.assertEqual(oracle["total_task_image_pairs"], 78)
+        self.assertEqual(oracle["conditional_selection_accuracy"], 1.0)
+        self.assertEqual(oracle["negative_false_selection_rate"], 0.0)
+        self.assertEqual(
+            oracle["top1_success_positive"], oracle["preferred_proposal_image_recall"]
+        )
+
+        # Zero heavy binaries, checkpoints, zips, or detector cache in manifests/stage2_smoke_93dafbe/.
+        for p in STAGE2_EVIDENCE_DIR.rglob("*"):
+            if p.is_file():
+                self.assertNotIn(
+                    p.suffix.lower(),
+                    {".pt", ".pth", ".zip", ".safetensors"},
+                    msg=f"Unexpected binary artifact in Stage-2 evidence dir: {p}",
+                )
+                self.assertNotEqual(
+                    p.name,
+                    "smoke_dev_yolov8n_cache.json",
+                    msg="Detector cache must stay outside git",
+                )
+
+        run_manifest = json.loads(
+            (STAGE2_EVIDENCE_DIR / "stage2_run_manifest.json").read_text(
+                encoding="utf-8"
+            ),
+            parse_constant=_reject_non_finite,
+        )
+        self.assertEqual(run_manifest["git"]["commit_sha"], ev["source_commit"])
+
+        # Verify all 18 archived files match exact sizes, SHA256s, strict JSON, and run manifest.
+        self.assertEqual(len(ev["files"]), 18)
+        for rel, meta in ev["files"].items():
+            fp = STAGE2_EVIDENCE_DIR / rel
+            self.assertTrue(fp.is_file(), msg=f"Missing archived Stage-2 file: {rel}")
+            self.assertEqual(fp.stat().st_size, meta["size_bytes"])
+            self.assertEqual(sha256_file(fp), meta["sha256"])
+            if fp.suffix == ".json":
+                json.loads(
+                    fp.read_text(encoding="utf-8"),
+                    parse_constant=_reject_non_finite,
+                )
+            if meta.get("verified_against_stage2_run_manifest"):
+                art = run_manifest["artifacts"][meta["manifest_artifact_key"]]
+                self.assertEqual(art["size_bytes"], meta["size_bytes"])
+                self.assertEqual(art["sha256"], meta["sha256"])
+
+        # Verify excluded 6 checkpoints + detector cache are absent from repo and match run manifest.
+        excluded_tracked = (
+            "configs/legacy_s1_ggnn/checkpoint_step50.pt",
+            "configs/legacy_s1_ggnn/checkpoint_final.pt",
+            "configs/variant_b_s1_film_retain_neg/checkpoint_step50.pt",
+            "configs/variant_b_s1_film_retain_neg/checkpoint_final.pt",
+            "configs/variant_c_s1_film_ext_conf/checkpoint_step50.pt",
+            "configs/variant_c_s1_film_ext_conf/checkpoint_final.pt",
+            "smoke_dev_yolov8n_cache.json",
+        )
+        for rel in excluded_tracked:
+            self.assertFalse((STAGE2_EVIDENCE_DIR / rel).exists())
+            meta = ev["excluded_artifacts"][rel]
+            art = run_manifest["artifacts"][meta["manifest_artifact_key"]]
+            self.assertEqual(art["size_bytes"], meta["size_bytes"])
+            self.assertEqual(art["sha256"], meta["sha256"])
 
 
 if __name__ == "__main__":
