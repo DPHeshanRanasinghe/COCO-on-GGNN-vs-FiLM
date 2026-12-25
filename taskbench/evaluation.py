@@ -19,7 +19,7 @@ import io
 import math
 import sys
 
-from .protocol import checked_box, selection_metrics, strict_macro_ap50
+from .protocol import checked_box, iou_xywh, selection_metrics, strict_macro_ap50
 
 
 def _normalize_json_key(key):
@@ -442,6 +442,166 @@ def _build_selection_records(task_id, gt_dict, detections):
     return records
 
 
+def _normalize_task_payloads(task_payloads):
+    if not isinstance(task_payloads, Mapping):
+        raise ValueError("task_payloads must be a mapping for tasks 1..14")
+
+    normalized = {}
+    for k, payload in task_payloads.items():
+        task_id = _parse_task_id(k)
+        if task_id in normalized:
+            raise ValueError(f"duplicate task id in task_payloads: {task_id}")
+        if not isinstance(payload, Mapping):
+            raise ValueError(f"task {task_id} payload must be a mapping")
+        normalized[task_id] = payload
+
+    if len(task_payloads) != 14 or set(normalized) != set(range(1, 15)):
+        missing_tasks = sorted(set(range(1, 15)) - set(normalized))
+        extra_tasks = sorted(set(normalized) - set(range(1, 15)))
+        raise ValueError(
+            f"exactly tasks 1..14 are required (missing={missing_tasks}, extra={extra_tasks})"
+        )
+    return normalized
+
+
+def _resolve_task_gt(task_id, payload):
+    if "raw_task_data" in payload and payload["raw_task_data"] is not None:
+        raw_task_data = payload["raw_task_data"]
+        gt_dict = build_gt_coco(raw_task_data)
+        return gt_dict, raw_task_data
+    if "gt_dict" in payload and payload["gt_dict"] is not None:
+        gt_dict = payload["gt_dict"]
+        if not isinstance(gt_dict, Mapping):
+            raise ValueError(f"task {task_id}: gt_dict must be a mapping")
+        for req in ("images", "annotations", "categories"):
+            if req not in gt_dict:
+                raise ValueError(f"task {task_id}: gt_dict missing required key '{req}'")
+        return gt_dict, None
+    raise ValueError(
+        f"task {task_id} payload must include 'raw_task_data' or 'gt_dict'"
+    )
+
+
+def _extract_task_candidates_by_image(task_id, payload, expected_image_ids):
+    """Extract ordered candidate dicts per image_id from a task payload.
+
+    Resolution priority:
+    1. ``selection_records`` (list of records with ``task_id``, ``image_id``, ``candidates``)
+    2. ``candidates_by_image`` (mapping image_id -> list of candidate dicts with ``bbox``)
+    3. ``detections`` (list of COCO detection dicts with ``image_id``, ``bbox``)
+    """
+    expected_set = set(expected_image_ids)
+
+    if "selection_records" in payload and payload["selection_records"] is not None:
+        task_records = list(payload["selection_records"])
+        record_ids = []
+        by_img = {}
+        for rec in task_records:
+            if not isinstance(rec, Mapping):
+                raise ValueError(f"task {task_id}: selection record must be a mapping")
+            if rec.get("task_id") != task_id:
+                raise ValueError(
+                    f"task {task_id}: selection record has mismatched task_id {rec.get('task_id')!r}"
+                )
+            img_id = rec["image_id"]
+            record_ids.append(img_id)
+            cand_list = rec.get("candidates")
+            if not isinstance(cand_list, (list, tuple)):
+                raise ValueError(
+                    f"task {task_id}, image {img_id}: selection record 'candidates' must be a list or tuple"
+                )
+            validated_cands = []
+            for idx, cand in enumerate(cand_list):
+                if not isinstance(cand, Mapping) or "bbox" not in cand:
+                    raise ValueError(
+                        f"task {task_id}, image {img_id}: candidate[{idx}] must be a mapping with 'bbox'"
+                    )
+                x, y, w, h = checked_box(cand["bbox"])
+                c_copy = dict(cand)
+                c_copy["bbox"] = [x, y, w, h]
+                validated_cands.append(c_copy)
+            by_img[img_id] = validated_cands
+
+        validate_prediction_coverage(
+            expected_image_ids,
+            record_ids,
+            task_id=task_id,
+        )
+        return {img_id: by_img[img_id] for img_id in expected_image_ids}
+
+    if "candidates_by_image" in payload and payload["candidates_by_image"] is not None:
+        raw_map = payload["candidates_by_image"]
+        if not isinstance(raw_map, Mapping):
+            raise ValueError(f"task {task_id}: candidates_by_image must be a mapping")
+        resolved = {}
+        for raw_key, cand_list in raw_map.items():
+            if isinstance(raw_key, bool):
+                raise ValueError(
+                    f"task {task_id}: invalid bool image_id key in candidates_by_image: {raw_key!r}"
+                )
+            if raw_key in expected_set:
+                norm_key = raw_key
+            elif (
+                isinstance(raw_key, str)
+                and raw_key.strip().isdigit()
+                and int(raw_key.strip()) in expected_set
+            ):
+                norm_key = int(raw_key.strip())
+            else:
+                continue
+            if norm_key in resolved:
+                raise ValueError(
+                    f"task {task_id}: duplicate image_id key in candidates_by_image: {norm_key!r}"
+                )
+            if not isinstance(cand_list, (list, tuple)):
+                raise ValueError(
+                    f"task {task_id}: candidates for image {norm_key!r} must be a list or tuple"
+                )
+            validated_cands = []
+            for idx, cand in enumerate(cand_list):
+                if not isinstance(cand, Mapping) or "bbox" not in cand:
+                    raise ValueError(
+                        f"task {task_id}, image {norm_key}: candidate[{idx}] must be a mapping with 'bbox'"
+                    )
+                x, y, w, h = checked_box(cand["bbox"])
+                c_copy = dict(cand)
+                c_copy["bbox"] = [x, y, w, h]
+                validated_cands.append(c_copy)
+            resolved[norm_key] = validated_cands
+
+        missing = sorted(expected_set - set(resolved))
+        if missing:
+            raise ValueError(
+                f"task {task_id}: candidates_by_image missing {len(missing)} expected images "
+                f"(e.g. {missing[:5]})"
+            )
+        return {img_id: resolved[img_id] for img_id in expected_image_ids}
+
+    if "detections" in payload and payload["detections"] is not None:
+        by_img = {img_id: [] for img_id in expected_image_ids}
+        for idx, det in enumerate(payload["detections"]):
+            if not isinstance(det, Mapping):
+                raise ValueError(f"task {task_id}: detection[{idx}] must be a mapping")
+            if "image_id" not in det or "bbox" not in det:
+                raise ValueError(
+                    f"task {task_id}: detection[{idx}] missing required 'image_id' or 'bbox'"
+                )
+            img_id = det["image_id"]
+            if img_id not in expected_set:
+                raise ValueError(
+                    f"task {task_id}: detection[{idx}] references unknown image_id: {img_id}"
+                )
+            x, y, w, h = checked_box(det["bbox"])
+            d_copy = dict(det)
+            d_copy["bbox"] = [x, y, w, h]
+            by_img[img_id].append(d_copy)
+        return by_img
+
+    raise ValueError(
+        f"task {task_id} payload must provide 'candidates_by_image', 'selection_records', or 'detections'"
+    )
+
+
 def evaluate_all_tasks(
     task_payloads,
     *,
@@ -461,52 +621,33 @@ def evaluate_all_tasks(
       if omitted, constructed automatically from GT non-crowd preferred boxes
       and ``detections`` (preserving candidate order).
     """
-    if not isinstance(task_payloads, Mapping):
-        raise ValueError("task_payloads must be a mapping for tasks 1..14")
-
-    normalized = {}
-    for k, payload in task_payloads.items():
-        task_id = _parse_task_id(k)
-        if task_id in normalized:
-            raise ValueError(f"duplicate task id in task_payloads: {task_id}")
-        normalized[task_id] = payload
-
-    if len(task_payloads) != 14 or set(normalized) != set(range(1, 15)):
-        missing_tasks = sorted(set(range(1, 15)) - set(normalized))
-        extra_tasks = sorted(set(normalized) - set(range(1, 15)))
-        raise ValueError(
-            f"exactly tasks 1..14 are required (missing={missing_tasks}, extra={extra_tasks})"
-        )
+    normalized = _normalize_task_payloads(task_payloads)
 
     per_task = {}
     ap50_by_task = {}
     ap_coco_by_task = {}
     pooled_records = []
+    unique_expected_ids = set()
+    unique_processed_ids = set()
 
     for task_id in range(1, 15):
         payload = normalized[task_id]
-        if not isinstance(payload, Mapping):
-            raise ValueError(f"task {task_id} payload must be a mapping")
-        if "raw_task_data" in payload:
-            gt_dict = build_gt_coco(payload["raw_task_data"])
-        elif "gt_dict" in payload:
-            gt_dict = payload["gt_dict"]
-        else:
-            raise ValueError(
-                f"task {task_id} payload must include 'raw_task_data' or 'gt_dict'"
-            )
+        gt_dict, _ = _resolve_task_gt(task_id, payload)
         if "detections" not in payload:
             raise ValueError(f"task {task_id} payload missing 'detections'")
         if "processed_image_ids" not in payload:
             raise ValueError(f"task {task_id} payload missing 'processed_image_ids'")
 
         expected_image_ids = [im["id"] for im in gt_dict["images"]]
+        processed_image_ids = list(payload["processed_image_ids"])
         coverage = validate_prediction_coverage(
             expected_image_ids,
-            payload["processed_image_ids"],
+            processed_image_ids,
             task_id=task_id,
             failed_images=payload.get("failed_images"),
         )
+        unique_expected_ids.update(expected_image_ids)
+        unique_processed_ids.update(processed_image_ids)
 
         detections = payload["detections"]
         coco_result = evaluate_task_coco(
@@ -555,6 +696,12 @@ def evaluate_all_tasks(
         threshold=threshold,
         abstain_below=abstain_below,
     )
+    total_expected_images = sum(
+        per_task[t]["coverage"]["expected_images"] for t in range(1, 15)
+    )
+    total_processed_images = sum(
+        per_task[t]["coverage"]["processed_images"] for t in range(1, 15)
+    )
 
     return to_json_native(
         {
@@ -565,12 +712,11 @@ def evaluate_all_tasks(
             "coverage": {
                 "tasks_evaluated": 14,
                 "all_complete": True,
-                "total_expected_images": sum(
-                    per_task[t]["coverage"]["expected_images"] for t in range(1, 15)
-                ),
-                "total_processed_images": sum(
-                    per_task[t]["coverage"]["processed_images"] for t in range(1, 15)
-                ),
+                "total_expected_images": total_expected_images,
+                "total_processed_images": total_processed_images,
+                "total_task_image_pairs": total_processed_images,
+                "unique_expected_images": len(unique_expected_ids),
+                "unique_processed_images": len(unique_processed_ids),
                 "per_task": {t: per_task[t]["coverage"] for t in range(1, 15)},
             },
             "settings": {
@@ -579,3 +725,355 @@ def evaluate_all_tasks(
             },
         }
     )
+
+
+def build_candidate_and_negative_audit(task_payloads) -> dict:
+    """Audit per-task and pooled positive/negative/empty-candidate counts across tasks 1..14.
+
+    Distinguishes ``negative_only_pairs`` (has GT annotations, all ``category_id == 0``)
+    vs ``annotation_free_pairs`` (0 GT annotations) when ``raw_task_data`` is provided,
+    and cleanly falls back to ``None`` when only ``gt_dict`` is available and negative
+    pairs exist.
+    """
+    normalized = _normalize_task_payloads(task_payloads)
+
+    per_task = {}
+    pooled_unique_images = set()
+    pooled_empty_unique_images = set()
+    pooled_total_pairs = 0
+    pooled_pos_pairs = 0
+    pooled_neg_pairs = 0
+    pooled_neg_only_pairs = 0
+    pooled_ann_free_pairs = 0
+    pooled_subtype_available = True
+    pooled_empty_pairs = 0
+    pooled_empty_pos_pairs = 0
+    pooled_empty_neg_pairs = 0
+    pooled_total_candidates = 0
+
+    for task_id in range(1, 15):
+        payload = normalized[task_id]
+        gt_dict, raw_task_data = _resolve_task_gt(task_id, payload)
+        expected_image_ids = [im["id"] for im in gt_dict["images"]]
+
+        if "processed_image_ids" in payload and payload["processed_image_ids"] is not None:
+            validate_prediction_coverage(
+                expected_image_ids,
+                payload["processed_image_ids"],
+                task_id=task_id,
+                failed_images=payload.get("failed_images"),
+            )
+
+        candidates_by_image = _extract_task_candidates_by_image(
+            task_id, payload, expected_image_ids
+        )
+
+        pref_count = defaultdict(int)
+        for ann in gt_dict["annotations"]:
+            if ann.get("iscrowd", 0) == 0:
+                pref_count[ann["image_id"]] += 1
+
+        raw_ann_count = None
+        if raw_task_data is not None:
+            raw_ann_count = defaultdict(int)
+            for ann in raw_task_data["annotations"]:
+                raw_ann_count[ann["image_id"]] += 1
+
+        task_pos = 0
+        task_neg = 0
+        task_neg_only = 0
+        task_ann_free = 0
+        task_empty = 0
+        task_empty_pos = 0
+        task_empty_neg = 0
+        task_empty_unique = set()
+        task_total_cands = 0
+
+        for img_id in expected_image_ids:
+            pooled_unique_images.add(img_id)
+            is_pos = pref_count[img_id] > 0
+            is_neg = not is_pos
+            num_cands = len(candidates_by_image[img_id])
+            is_empty = num_cands == 0
+
+            task_pos += int(is_pos)
+            task_neg += int(is_neg)
+            if is_neg and raw_ann_count is not None:
+                if raw_ann_count[img_id] == 0:
+                    task_ann_free += 1
+                else:
+                    task_neg_only += 1
+
+            if is_empty:
+                task_empty += 1
+                task_empty_pos += int(is_pos)
+                task_empty_neg += int(is_neg)
+                task_empty_unique.add(img_id)
+                pooled_empty_unique_images.add(img_id)
+            task_total_cands += num_cands
+
+        task_pairs = len(expected_image_ids)
+        subtype_available = (raw_ann_count is not None) or (task_neg == 0)
+        if not subtype_available:
+            pooled_subtype_available = False
+
+        per_task[task_id] = {
+            "total_task_image_pairs": task_pairs,
+            "unique_images": len(set(expected_image_ids)),
+            "positive_pairs": task_pos,
+            "negative_pairs": task_neg,
+            "negative_only_pairs": task_neg_only if subtype_available else None,
+            "annotation_free_pairs": task_ann_free if subtype_available else None,
+            "negative_subtype_available": subtype_available,
+            "empty_candidate_pairs": task_empty,
+            "empty_candidate_positive_pairs": task_empty_pos,
+            "empty_candidate_negative_pairs": task_empty_neg,
+            "empty_candidate_unique_images": len(task_empty_unique),
+            "total_candidates": task_total_cands,
+            "mean_candidates_per_pair": (
+                task_total_cands / task_pairs if task_pairs > 0 else None
+            ),
+        }
+
+        pooled_total_pairs += task_pairs
+        pooled_pos_pairs += task_pos
+        pooled_neg_pairs += task_neg
+        if subtype_available:
+            pooled_neg_only_pairs += task_neg_only
+            pooled_ann_free_pairs += task_ann_free
+        pooled_empty_pairs += task_empty
+        pooled_empty_pos_pairs += task_empty_pos
+        pooled_empty_neg_pairs += task_empty_neg
+        pooled_total_candidates += task_total_cands
+
+    return to_json_native(
+        {
+            "pooled": {
+                "total_task_image_pairs": pooled_total_pairs,
+                "unique_images": len(pooled_unique_images),
+                "positive_pairs": pooled_pos_pairs,
+                "negative_pairs": pooled_neg_pairs,
+                "negative_only_pairs": (
+                    pooled_neg_only_pairs if pooled_subtype_available else None
+                ),
+                "annotation_free_pairs": (
+                    pooled_ann_free_pairs if pooled_subtype_available else None
+                ),
+                "negative_subtype_available": pooled_subtype_available,
+                "empty_candidate_pairs": pooled_empty_pairs,
+                "empty_candidate_positive_pairs": pooled_empty_pos_pairs,
+                "empty_candidate_negative_pairs": pooled_empty_neg_pairs,
+                "empty_candidate_unique_images": len(pooled_empty_unique_images),
+                "total_candidates": pooled_total_candidates,
+                "mean_candidates_per_pair": (
+                    pooled_total_candidates / pooled_total_pairs
+                    if pooled_total_pairs > 0
+                    else None
+                ),
+            },
+            "per_task": per_task,
+        }
+    )
+
+
+def _build_proposal_and_selection_summary(eval_result, audit) -> dict:
+    ps = eval_result["pooled_selection"]
+    ap = audit["pooled"]
+    cov = eval_result["coverage"]
+    return {
+        "macro_ap50": eval_result["macro_ap50"],
+        "macro_ap_coco": eval_result["macro_ap_coco"],
+        "total_task_image_pairs": cov["total_task_image_pairs"],
+        "unique_images": cov["unique_processed_images"],
+        "positive_pairs": ps["positive_pairs"],
+        "negative_pairs": ps["negative_pairs"],
+        "negative_only_pairs": ap["negative_only_pairs"],
+        "annotation_free_pairs": ap["annotation_free_pairs"],
+        "empty_candidate_pairs": ap["empty_candidate_pairs"],
+        "empty_candidate_positive_pairs": ap["empty_candidate_positive_pairs"],
+        "empty_candidate_negative_pairs": ap["empty_candidate_negative_pairs"],
+        "empty_candidate_unique_images": ap["empty_candidate_unique_images"],
+        "total_candidates": ap["total_candidates"],
+        "mean_candidates_per_pair": ap["mean_candidates_per_pair"],
+        "preferred_objects": ps["preferred_objects"],
+        "matched_preferred_objects": ps["matched_preferred_objects"],
+        "candidate_available_pairs": ps["candidate_available_pairs"],
+        "hits": ps["hits"],
+        "conditional_hits": ps["conditional_hits"],
+        "preferred_proposal_image_recall": ps["preferred_proposal_image_recall"],
+        "oracle_preferred_instance_recall": ps["oracle_preferred_instance_recall"],
+        "conditional_selection_accuracy": ps["conditional_selection_accuracy"],
+        "top1_success_positive": ps["top1_success_positive"],
+        "negative_false_selections": ps["negative_false_selections"],
+        "negative_correct_abstentions": ps["negative_correct_abstentions"],
+        "negative_false_selection_rate": ps["negative_false_selection_rate"],
+        "selection_iou_threshold": eval_result["settings"]["selection_iou_threshold"],
+        "abstain_below": eval_result["settings"]["abstain_below"],
+    }
+
+
+def evaluate_detector_box_all_tasks(
+    task_payloads,
+    *,
+    threshold=0.5,
+    abstain_below=None,
+    coco_cls=None,
+    cocoeval_cls=None,
+    diagnostic_smoke_only=True,
+) -> dict:
+    """Evaluate detector-box predictions across all 14 tasks through ``evaluate_all_tasks``.
+
+    Combines official COCO detection metrics, proposal recall & selection diagnostics,
+    explicit empty-candidate/negative-image audits, and scope tags.
+    """
+    eval_result = evaluate_all_tasks(
+        task_payloads,
+        threshold=threshold,
+        abstain_below=abstain_below,
+        coco_cls=coco_cls,
+        cocoeval_cls=cocoeval_cls,
+    )
+    audit = build_candidate_and_negative_audit(task_payloads)
+    summary = _build_proposal_and_selection_summary(eval_result, audit)
+
+    out = dict(eval_result)
+    out.update(
+        {
+            "eval_mode": "detector_boxes",
+            "diagnostic_smoke_only": bool(diagnostic_smoke_only),
+            "official_test_evaluated": False,
+            "candidate_and_negative_audit": audit,
+            "proposal_and_selection_summary": summary,
+        }
+    )
+    return to_json_native(out)
+
+
+def evaluate_oracle_selection_all_tasks(
+    task_candidate_payloads,
+    *,
+    threshold=0.5,
+    coco_cls=None,
+    cocoeval_cls=None,
+    diagnostic_smoke_only=True,
+) -> dict:
+    """Evaluate deterministic max-IoU oracle selection over detector candidate boxes.
+
+    For every task-image pair (including empty-candidate and negative-image cases):
+    - Each candidate box on a positive pair is scored by its max IoU against
+      non-crowd preferred GT boxes (``0.0`` on negative pairs).
+    - Oracle ``detections`` keep every candidate with ``max_iou >= threshold``
+      scored by ``max_iou`` (empty list handled cleanly via ``create_empty_coco_dt``).
+    - Oracle ``selection_records`` keep ALL candidates in their original deterministic
+      order scored by ``max_iou`` and are evaluated through ``evaluate_all_tasks``
+      with ``abstain_below=threshold``.
+    """
+    thr = _checked_finite_number(threshold, "IoU threshold")
+    if not 0.0 < thr <= 1.0:
+        raise ValueError("IoU threshold must be in (0,1]")
+
+    normalized = _normalize_task_payloads(task_candidate_payloads)
+    oracle_payloads = {}
+
+    for task_id in range(1, 15):
+        payload = normalized[task_id]
+        gt_dict, raw_task_data = _resolve_task_gt(task_id, payload)
+        if "processed_image_ids" not in payload:
+            raise ValueError(f"task {task_id} payload missing 'processed_image_ids'")
+
+        expected_image_ids = [im["id"] for im in gt_dict["images"]]
+        processed_image_ids = list(payload["processed_image_ids"])
+        validate_prediction_coverage(
+            expected_image_ids,
+            processed_image_ids,
+            task_id=task_id,
+            failed_images=payload.get("failed_images"),
+        )
+
+        candidates_by_image = _extract_task_candidates_by_image(
+            task_id, payload, expected_image_ids
+        )
+
+        pref_by_image = defaultdict(list)
+        for ann in gt_dict["annotations"]:
+            if ann.get("iscrowd", 0) == 0:
+                pref_by_image[ann["image_id"]].append(ann["bbox"])
+
+        oracle_detections = []
+        oracle_selection_records = []
+
+        for img_id in expected_image_ids:
+            pref_boxes = pref_by_image[img_id]
+            oracle_sel_cands = []
+            for cand in candidates_by_image[img_id]:
+                box = cand["bbox"]
+                if pref_boxes:
+                    max_iou = max(iou_xywh(box, gt_box) for gt_box in pref_boxes)
+                else:
+                    max_iou = 0.0
+                oracle_sel_cands.append({"bbox": list(box), "score": float(max_iou)})
+                if max_iou >= thr:
+                    oracle_detections.append(
+                        {
+                            "image_id": img_id,
+                            "category_id": 1,
+                            "bbox": list(box),
+                            "score": float(max_iou),
+                        }
+                    )
+
+            oracle_selection_records.append(
+                {
+                    "task_id": task_id,
+                    "image_id": img_id,
+                    "preferred": [list(b) for b in pref_boxes],
+                    "candidates": oracle_sel_cands,
+                }
+            )
+
+        oracle_task_payload = {
+            "detections": oracle_detections,
+            "processed_image_ids": processed_image_ids,
+            "selection_records": oracle_selection_records,
+        }
+        if raw_task_data is not None:
+            oracle_task_payload["raw_task_data"] = raw_task_data
+        else:
+            oracle_task_payload["gt_dict"] = gt_dict
+        oracle_payloads[task_id] = oracle_task_payload
+
+    eval_result = evaluate_all_tasks(
+        oracle_payloads,
+        threshold=thr,
+        abstain_below=thr,
+        coco_cls=coco_cls,
+        cocoeval_cls=cocoeval_cls,
+    )
+    audit = build_candidate_and_negative_audit(oracle_payloads)
+    summary = _build_proposal_and_selection_summary(eval_result, audit)
+
+    out = dict(eval_result)
+    out.update(
+        {
+            "eval_mode": "detector_boxes_oracle_selection",
+            "diagnostic_smoke_only": bool(diagnostic_smoke_only),
+            "official_test_evaluated": False,
+            "candidate_and_negative_audit": audit,
+            "proposal_and_selection_summary": summary,
+            "oracle_scoring_rule": {
+                "description": (
+                    "Deterministic max-IoU oracle over the exact same candidate boxes: "
+                    "positive-pair candidates are scored by max IoU against non-crowd preferred "
+                    "GT boxes (0.0 on negative pairs); oracle detections retain candidates with "
+                    "max_iou >= threshold scored by max_iou, and selection_records retain all "
+                    "candidates in original order evaluated with abstain_below = threshold."
+                ),
+                "iou_threshold": thr,
+                "abstain_below": thr,
+                "negative_pair_candidate_score": 0.0,
+                "detection_filter": "max_iou >= threshold",
+                "non_crowd_preferred_only_for_oracle_iou": True,
+            },
+        }
+    )
+    return to_json_native(out)
