@@ -9,6 +9,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
+import numpy as np
 import torch
 import torch.nn as nn
 
@@ -28,10 +29,12 @@ from taskbench.config import (
     task_prompts_fingerprint,
 )
 from taskbench.evaluation import (
+    _to_json_list,
     build_gt_coco,
     create_empty_coco_dt,
     evaluate_all_tasks,
     evaluate_task_coco,
+    to_json_native,
     validate_prediction_coverage,
 )
 from taskbench.manifest import (
@@ -1192,6 +1195,69 @@ class EvaluationContractTests(unittest.TestCase):
         self.assertEqual(out["pooled_selection"]["positive_pairs"], 14)
         self.assertEqual(out["pooled_selection"]["hits"], 13)
         self.assertTrue(out["per_task"][14]["coco"]["empty_predictions"])
+
+    def test_json_normalization_preserves_numpy_numeric_types_and_rejects_invalid(self):
+        cat_ids = _to_json_list([np.int64(1)])
+        self.assertEqual(cat_ids, [1])
+        self.assertIs(type(cat_ids[0]), int)
+        self.assertEqual(
+            json.dumps({"catIds": cat_ids}, allow_nan=False), '{"catIds": [1]}'
+        )
+
+        obj_arr = np.empty(2, dtype=object)
+        obj_arr[0] = np.int64(7)
+        obj_arr[1] = [np.float32(1.5), np.bool_(True)]
+        nested = {
+            np.int64(1): {
+                "i32": np.int32(3),
+                "i64": np.int64(4),
+                "f32": np.float32(0.5),
+                "f64": np.float64(0.25),
+                "flag": np.bool_(False),
+                "tuple_vals": (np.int64(9), np.float64(2.5)),
+                "mat": np.array([[1, 2], [3, 4]], dtype=np.int64),
+                "obj": obj_arr,
+            }
+        }
+        norm = to_json_native(nested)
+        self.assertIn(1, norm)
+        self.assertIs(type(next(iter(norm.keys()))), int)
+        inner = norm[1]
+        self.assertIs(type(inner["i32"]), int)
+        self.assertIs(type(inner["i64"]), int)
+        self.assertIs(type(inner["f32"]), float)
+        self.assertIs(type(inner["f64"]), float)
+        self.assertIs(type(inner["flag"]), bool)
+        self.assertIs(type(inner["tuple_vals"]), list)
+        self.assertIs(type(inner["tuple_vals"][0]), int)
+        self.assertIs(type(inner["tuple_vals"][1]), float)
+        self.assertEqual(inner["mat"], [[1, 2], [3, 4]])
+        self.assertIs(type(inner["mat"][0][0]), int)
+        self.assertEqual(inner["obj"], [7, [1.5, True]])
+        self.assertIs(type(inner["obj"][0]), int)
+        self.assertIs(type(inner["obj"][1][1]), bool)
+        roundtripped = json.loads(json.dumps(norm, allow_nan=False))
+        self.assertEqual(roundtripped["1"]["mat"], [[1, 2], [3, 4]])
+
+        # Strict rejection of NaN/Inf and unsupported objects (no default=str).
+        for bad_num in (
+            np.float64("nan"),
+            float("inf"),
+            np.array([1.0, np.nan], dtype=np.float64),
+        ):
+            with self.assertRaises(ValueError):
+                to_json_native(bad_num)
+
+        for unsupported in (object(), Path("unsupported_path")):
+            with self.assertRaises(TypeError):
+                to_json_native(unsupported)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with self.assertRaises(ValueError):
+                write_run_manifest(
+                    Path(tmpdir) / "bad_manifest.json",
+                    {"stage": "test", "metric": float("nan")},
+                )
 
 
 class ManifestAndPreflightNotebookTests(unittest.TestCase):

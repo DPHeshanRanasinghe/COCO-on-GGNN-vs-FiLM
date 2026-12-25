@@ -68,9 +68,10 @@ class _FakeCOCO:
 
 class _FakeParams:
     def __init__(self):
-        self.catIds = [1]
-        self.iouThrs = [0.5, 0.75]
-        self.maxDets = [1, 10, 100]
+        # Mirror real pycocotools NumPy scalar/array types to catch JSON serialization bugs.
+        self.catIds = [np.int64(1)]
+        self.iouThrs = np.array([0.5, 0.75], dtype=np.float64)
+        self.maxDets = [np.int64(1), np.int64(10), np.int64(100)]
         self.areaRngLbl = ["all", "small", "medium", "large"]
 
 
@@ -90,9 +91,9 @@ class _FakeCOCOeval:
 
     def summarize(self):
         if not self.coco_dt.dataset.get("annotations"):
-            self.stats = [0.0, 0.0, 0.0]
+            self.stats = np.array([0.0, 0.0, 0.0], dtype=np.float64)
         else:
-            self.stats = [0.40, 0.70, 0.50]
+            self.stats = np.array([0.40, 0.70, 0.50], dtype=np.float64)
 
 
 def _make_synthetic_smoke_fixture(root: Path):
@@ -573,6 +574,15 @@ class EndToEndSmokePipelineTests(unittest.TestCase):
                 self.assertTrue(meta["exists"], msg=f"Artifact missing: {name}")
                 self.assertEqual(meta["sha256"], sha256_file(meta["path"]))
 
+            # Verify reloaded smoke_dev_eval.json has exact native int/float types (not np.int64/str).
+            reloaded_eval = json.loads(
+                (out_dir / "smoke_dev_eval.json").read_text(encoding="utf-8")
+            )
+            cat_ids = reloaded_eval["per_task"]["1"]["coco"]["coco_eval_params"]["catIds"]
+            self.assertEqual(cat_ids, [1])
+            self.assertTrue(all(type(x) is int for x in cat_ids))
+            self.assertIs(type(reloaded_eval["macro_ap50"]), float)
+
 
 class GPUSmokeNotebookAndBundleTests(unittest.TestCase):
     def test_gpu_smoke_notebook_contract_and_hygiene(self):
@@ -604,6 +614,9 @@ class GPUSmokeNotebookAndBundleTests(unittest.TestCase):
             "REQUIRE_CUDA",
             "os.scandir",
             "official_test_evaluated",
+            "subprocess.Popen",
+            "PYTHONUNBUFFERED",
+            "smoke_subprocess.log",
         ):
             self.assertIn(required, combined_code)
 

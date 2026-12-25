@@ -181,7 +181,7 @@ def build_portable_bundle(
 
     out_zip_path = Path(output_zip).resolve()
     out_zip_path.parent.mkdir(parents=True, exist_ok=True)
-    prov_bytes = (json.dumps(provenance, indent=2) + "\n").encode("utf-8")
+    prov_bytes = (json.dumps(provenance, indent=2, allow_nan=False) + "\n").encode("utf-8")
 
     with zipfile.ZipFile(out_zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         _write_deterministic_zip_bytes(zf, BUNDLE_PROVENANCE_FILENAME, prov_bytes)
@@ -226,7 +226,8 @@ def main():
                 "excluded_historical_count": len(prov["excluded_historical_artifacts"]),
                 "git_available": prov["git"]["available"],
                 "git_commit": prov["git"].get("commit_sha"),
-            }
+            },
+            allow_nan=False,
         )
     )
 

@@ -5,9 +5,10 @@ Uses actual ``pycocotools.coco.COCO`` and ``pycocotools.cocoeval.COCOeval``
 runs strictly in Kaggle or any environment with ``pycocotools``.
 """
 
+import json
 import unittest
 
-from taskbench.evaluation import build_gt_coco, evaluate_task_coco
+from taskbench.evaluation import build_gt_coco, evaluate_all_tasks, evaluate_task_coco
 from taskbench.protocol import selection_metrics
 
 try:
@@ -25,6 +26,15 @@ except ImportError:
     "pycocotools for real COCOeval verification",
 )
 class RealPycocotoolsIntegrationTests(unittest.TestCase):
+    def _assert_strict_json_native(self, res):
+        dumped = json.dumps(res, allow_nan=False)
+        reloaded = json.loads(dumped)
+        self.assertIs(type(res["ap50"]), float)
+        self.assertIs(type(res["ap_coco"]), float)
+        cat_ids = res["coco_eval_params"]["catIds"]
+        self.assertTrue(all(type(x) is int for x in cat_ids))
+        self.assertEqual(reloaded["coco_eval_params"]["catIds"], cat_ids)
+
     def _single_box_raw(self):
         return {
             "info": {},
@@ -60,6 +70,7 @@ class RealPycocotoolsIntegrationTests(unittest.TestCase):
             }
         ]
         res = evaluate_task_coco(gt, dets)
+        self._assert_strict_json_native(res)
         self.assertFalse(res["empty_predictions"])
         self.assertEqual(res["num_detections"], 1)
         self.assertAlmostEqual(res["ap50"], 1.0, places=6)
@@ -76,6 +87,7 @@ class RealPycocotoolsIntegrationTests(unittest.TestCase):
             }
         ]
         res = evaluate_task_coco(gt, dets)
+        self._assert_strict_json_native(res)
         self.assertFalse(res["empty_predictions"])
         self.assertAlmostEqual(res["ap50"], 0.0, places=6)
         self.assertAlmostEqual(res["ap_coco"], 0.0, places=6)
@@ -120,6 +132,7 @@ class RealPycocotoolsIntegrationTests(unittest.TestCase):
             }
         ]
         res_clean = evaluate_task_coco(gt, dets_clean)
+        self._assert_strict_json_native(res_clean)
         self.assertAlmostEqual(res_clean["ap50"], 1.0, places=6)
 
         # High-scoring false positive on negative image (ranked above TP) drops AP50 to ~0.50.
@@ -138,6 +151,7 @@ class RealPycocotoolsIntegrationTests(unittest.TestCase):
             },
         ]
         res_fp = evaluate_task_coco(gt, dets_with_fp)
+        self._assert_strict_json_native(res_fp)
         self.assertGreaterEqual(res_fp["ap50"], 0.45)
         self.assertLessEqual(res_fp["ap50"], 0.55)
         self.assertLess(res_fp["ap50"], res_clean["ap50"])
@@ -178,6 +192,7 @@ class RealPycocotoolsIntegrationTests(unittest.TestCase):
             {"image_id": 1, "category_id": 1, "bbox": box_a, "score": 0.90}
         ]
         res_one = evaluate_task_coco(gt, dets_one)
+        self._assert_strict_json_native(res_one)
         self.assertGreaterEqual(res_one["ap50"], 0.45)
         self.assertLessEqual(res_one["ap50"], 0.55)
 
@@ -200,12 +215,14 @@ class RealPycocotoolsIntegrationTests(unittest.TestCase):
             {"image_id": 1, "category_id": 1, "bbox": box_b, "score": 0.90},
         ]
         res_both = evaluate_task_coco(gt, dets_both)
+        self._assert_strict_json_native(res_both)
         self.assertAlmostEqual(res_both["ap50"], 1.0, places=6)
         self.assertAlmostEqual(res_both["ap_coco"], 1.0, places=6)
 
     def test_empty_predictions_run_cleanly_without_index_error(self):
         gt = build_gt_coco(self._single_box_raw())
         res = evaluate_task_coco(gt, [])
+        self._assert_strict_json_native(res)
         self.assertTrue(res["empty_predictions"])
         self.assertEqual(res["num_detections"], 0)
         self.assertEqual(res["num_gt_preferred"], 1)
@@ -261,10 +278,47 @@ class RealPycocotoolsIntegrationTests(unittest.TestCase):
             }
         ]
         res = evaluate_task_coco(gt, dets)
+        self._assert_strict_json_native(res)
         self.assertEqual(res["num_images"], 2)
         self.assertEqual(res["num_gt_preferred"], 1)
         self.assertAlmostEqual(res["ap50"], 1.0, places=6)
         self.assertAlmostEqual(res["ap_coco"], 1.0, places=6)
+
+        # Also verify full 14-task evaluate_all_tasks strict JSON round-trip (kept within 6 test methods
+        # so 00_kaggle_preflight.ipynb's strict "Ran 6 tests" gate remains compatible).
+        payloads = {}
+        for task_id in range(1, 15):
+            task_dets = (
+                [
+                    {
+                        "image_id": 200366,
+                        "category_id": 1,
+                        "bbox": [10.0, 20.0, 40.0, 50.0],
+                        "score": 0.92,
+                    }
+                ]
+                if task_id != 14
+                else []
+            )
+            payloads[task_id] = {
+                "raw_task_data": raw,
+                "detections": task_dets,
+                "processed_image_ids": [200365, 200366],
+            }
+        out = evaluate_all_tasks(payloads)
+        dumped = json.dumps(out, allow_nan=False)
+        reloaded = json.loads(dumped)
+        self.assertIs(type(out["macro_ap50"]), float)
+        self.assertIs(type(out["macro_ap_coco"]), float)
+        self.assertAlmostEqual(out["macro_ap50"], 13.0 / 14.0, places=6)
+        for task_id in range(1, 15):
+            cat_ids = out["per_task"][task_id]["coco"]["coco_eval_params"]["catIds"]
+            self.assertEqual(cat_ids, [1])
+            self.assertTrue(all(type(x) is int for x in cat_ids))
+            self.assertEqual(
+                reloaded["per_task"][str(task_id)]["coco"]["coco_eval_params"]["catIds"],
+                [1],
+            )
 
 
 if __name__ == "__main__":

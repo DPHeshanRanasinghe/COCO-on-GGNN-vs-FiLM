@@ -431,16 +431,19 @@ def main():
             split_path = Path(args.split_output)
             split_path.parent.mkdir(parents=True, exist_ok=True)
             split_path.write_text(
-                json.dumps(split_payload, indent=2) + "\n", encoding="utf-8"
+                json.dumps(split_payload, indent=2, allow_nan=False) + "\n",
+                encoding="utf-8",
             )
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    output_path.write_text(
+        json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+    )
     summary = {
         k: report[k]
         for k in ("status", "errors", "unique_images", "image_checks")
     }
-    print(json.dumps(summary))
+    print(json.dumps(summary, allow_nan=False))
     raise SystemExit(0 if report["status"] == "passed" else 1)
 
 

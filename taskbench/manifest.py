@@ -17,6 +17,8 @@ from pathlib import Path
 import platform
 import subprocess
 
+from .evaluation import to_json_native
+
 
 MANIFEST_SCHEMA_VERSION = "1.0"
 
@@ -278,7 +280,10 @@ def write_run_manifest(path, manifest) -> Path:
     """Write a run manifest dictionary to disk as formatted UTF-8 JSON."""
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    normalized = to_json_native(manifest)
+    out_path.write_text(
+        json.dumps(normalized, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+    )
     return out_path
 
 
@@ -327,13 +332,16 @@ def main():
     out_path = write_run_manifest(args.output, manifest)
     print(
         json.dumps(
-            {
-                "output": str(out_path),
-                "stage": manifest["stage"],
-                "git_available": manifest["git"]["available"],
-                "git_commit": manifest["git"].get("commit_sha"),
-                "artifact_count": len(manifest["artifacts"]),
-            }
+            to_json_native(
+                {
+                    "output": str(out_path),
+                    "stage": manifest["stage"],
+                    "git_available": manifest["git"]["available"],
+                    "git_commit": manifest["git"].get("commit_sha"),
+                    "artifact_count": len(manifest["artifacts"]),
+                }
+            ),
+            allow_nan=False,
         )
     )
 

@@ -25,12 +25,25 @@ from .config import (
     TASK_PROMPTS,
     config_to_contract,
     load_config,
-    save_config,
     task_prompts_fingerprint,
 )
-from .evaluation import evaluate_all_tasks
+from .evaluation import evaluate_all_tasks, to_json_native
 from .manifest import build_run_manifest, write_run_manifest
 from .validate_data import compute_split_fingerprint
+
+
+def _log_progress(message: str) -> None:
+    print(f"[smoke] {message}", flush=True)
+
+
+def _write_strict_json(path: Path, payload) -> Path:
+    normalized = to_json_native(payload)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(normalized, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    return path
 
 
 def _checked_finite_box_coords(bbox):
@@ -784,7 +797,11 @@ def run_smoke_pipeline(
     _set_deterministic_seeds(cfg.seed)
 
     # 1. Export smoke_config.json and smoke_env_manifest.json
-    smoke_config_path = save_config(cfg, out_dir / "smoke_config.json")
+    _log_progress(
+        f"Starting bounded smoke pipeline (config={cfg.name}, device={resolved_device}, "
+        f"max_steps={max_steps}, resume_check_step={resume_check_step}, official_test=DISABLED)"
+    )
+    smoke_config_path = _write_strict_json(out_dir / "smoke_config.json", cfg.to_dict())
     smoke_env_manifest_path = out_dir / "smoke_env_manifest.json"
     smoke_env_manifest = build_run_manifest(
         stage="smoke_env",
@@ -809,8 +826,11 @@ def run_smoke_pipeline(
         target_dev_ids=target_dev_ids,
         seed=cfg.seed,
     )
-    smoke_subset_path = out_dir / "smoke_subset.json"
-    smoke_subset_path.write_text(json.dumps(subset, indent=2) + "\n", encoding="utf-8")
+    smoke_subset_path = _write_strict_json(out_dir / "smoke_subset.json", subset)
+    _log_progress(
+        f"Loaded verified split & selected subset: fit={len(subset['fit_image_ids'])}, "
+        f"dev={len(subset['dev_image_ids'])}, subset_fp={subset['smoke_subset_fingerprint'][:12]}"
+    )
 
     # 3. Build fit and dev samples strictly from task_{1..14}_train.json
     fit_bundle = build_smoke_samples(
@@ -831,9 +851,18 @@ def run_smoke_pipeline(
     dev_samples = dev_bundle["samples"]
     if not fit_samples:
         raise ValueError("No fit samples retained for smoke training")
+    _log_progress(
+        f"Built samples: fit_retained={len(fit_samples)} "
+        f"(dropped_neg={fit_bundle['ledger']['dropped_negative_only_pairs']}, "
+        f"skipped_ann_free={fit_bundle['ledger']['skipped_annotation_free_pairs']}), "
+        f"dev_retained={len(dev_samples)}"
+    )
 
     # 4. Initialize/verify frozen encoder and build checkpoint contract
     if encoder is None:
+        _log_progress(
+            f"Loading frozen encoder {cfg.encoder_model} ({cfg.encoder_pretrained}) on {resolved_device}"
+        )
         encoder = FrozenOpenCLIPEncoder(
             model_name=cfg.encoder_model,
             pretrained=cfg.encoder_pretrained,
@@ -852,6 +881,7 @@ def run_smoke_pipeline(
     )
 
     # 5. Pre-encode 14 task prompts and all unique GT crops once with frozen encoder
+    _log_progress("Encoding 14 task prompts and caching GT crop embeddings with frozen encoder")
     with torch.no_grad():
         raw_text_feats = encoder.encode_text_prompts(TASK_PROMPTS)
     text_feats = {
@@ -864,6 +894,9 @@ def run_smoke_pipeline(
     assert_module_frozen(encoder.module)
     if compute_module_weights_sha256(encoder.module) != encoder_hash_before:
         raise RuntimeError("Frozen encoder weights mutated during feature encoding")
+    _log_progress(
+        f"Cached {len(embedding_cache)} unique crop embeddings; frozen encoder hash verified"
+    )
 
     crop_audit_ledger = {
         "fit_skipped_degenerate_boxes": fit_bundle["ledger"]["skipped_degenerate_boxes"],
@@ -890,6 +923,11 @@ def run_smoke_pipeline(
     final_ckpt_path = out_dir / "smoke_checkpoint_final.pt"
 
     def _on_step(step, epoch, cursor, record):
+        if step in (1, resume_check_step, max_steps) or (step % 25 == 0):
+            _log_progress(
+                f"Step {step}/{max_steps}: loss={record['loss']:.6f}, "
+                f"grad_norm={record['grad_norm']:.6f}, task={record['task_id']}"
+            )
         if step == resume_check_step:
             save_checkpoint(
                 mid_ckpt_path,
@@ -956,12 +994,12 @@ def run_smoke_pipeline(
         "max_param_delta_from_init": max_param_delta_from_init,
         "steps": step_logs,
     }
-    smoke_step_log_path = out_dir / "smoke_step_log.json"
-    smoke_step_log_path.write_text(
-        json.dumps(step_log_payload, indent=2) + "\n", encoding="utf-8"
+    smoke_step_log_path = _write_strict_json(
+        out_dir / "smoke_step_log.json", step_log_payload
     )
 
     # 7. Checkpoint reload & contract-mismatch verification
+    _log_progress("Verifying checkpoint reload parity and contract-drift rejection")
     reloaded_head = build_head(cfg).to(torch_device)
     load_checkpoint(
         final_ckpt_path, reloaded_head, contract, map_location=resolved_device
@@ -1021,8 +1059,15 @@ def run_smoke_pipeline(
         mutated_rejected = True
     if not mutated_rejected:
         raise RuntimeError("Mutated checkpoint contract was NOT rejected by load_checkpoint")
+    _log_progress(
+        f"Reload parity PASSED (param_diff={reload_param_diff}, probe_diff={reload_probe_diff}, "
+        "mutated_contract_rejected=True)"
+    )
 
     # 8. Interrupted / resumed training parity verification (resume_check_step -> max_steps)
+    _log_progress(
+        f"Verifying interrupt/resume parity (step {resume_check_step} -> {max_steps})"
+    )
     resumed_head = build_head(cfg).to(torch_device)
     resumed_opt = torch.optim.Adam(resumed_head.parameters(), lr=cfg.lr)
     ckpt_mid = load_checkpoint(
@@ -1056,8 +1101,13 @@ def run_smoke_pipeline(
             f"max_abs_step_loss_diff={max_step_loss_diff}, "
             f"max_abs_final_param_diff={max_resumed_param_diff}"
         )
+    _log_progress(
+        f"Resume parity PASSED (max_step_loss_diff={max_step_loss_diff:.2e}, "
+        f"max_param_diff={max_resumed_param_diff:.2e})"
+    )
 
     # 9. Dev-only diagnostic evaluation via shared taskbench.evaluation.evaluate_all_tasks
+    _log_progress("Running dev-only GT-box diagnostic evaluation across all 14 tasks")
     dev_by_task = defaultdict(list)
     for sample in dev_samples:
         dev_by_task[sample["task_id"]].append(sample)
@@ -1102,22 +1152,27 @@ def run_smoke_pipeline(
         coco_cls=coco_cls,
         cocoeval_cls=cocoeval_cls,
     )
-    smoke_dev_eval = {
-        "diagnostic_smoke_only": True,
-        "eval_mode": "smoke_dev_gt_boxes_diagnostic_only",
-        "official_test_evaluated": False,
-        "warning": (
-            "Bounded smoke-dev GT-box diagnostic evaluation only. "
-            "NOT a benchmark performance result and NOT comparable to official test AP50."
-        ),
-        "smoke_subset_fingerprint": subset["smoke_subset_fingerprint"],
-        "dataset_fingerprint": split_data["dataset_fingerprint"],
-        "split_fingerprint": split_data["split_fingerprint"],
-        **eval_result,
-    }
-    smoke_dev_eval_path = out_dir / "smoke_dev_eval.json"
-    smoke_dev_eval_path.write_text(
-        json.dumps(smoke_dev_eval, indent=2) + "\n", encoding="utf-8"
+    smoke_dev_eval = to_json_native(
+        {
+            "diagnostic_smoke_only": True,
+            "eval_mode": "smoke_dev_gt_boxes_diagnostic_only",
+            "official_test_evaluated": False,
+            "warning": (
+                "Bounded smoke-dev GT-box diagnostic evaluation only. "
+                "NOT a benchmark performance result and NOT comparable to official test AP50."
+            ),
+            "smoke_subset_fingerprint": subset["smoke_subset_fingerprint"],
+            "dataset_fingerprint": split_data["dataset_fingerprint"],
+            "split_fingerprint": split_data["split_fingerprint"],
+            **eval_result,
+        }
+    )
+    smoke_dev_eval_path = _write_strict_json(
+        out_dir / "smoke_dev_eval.json", smoke_dev_eval
+    )
+    _log_progress(
+        f"Dev-only diagnostic eval completed (macro_ap50={eval_result['macro_ap50']:.4f}, "
+        f"all_complete={eval_result['coverage']['all_complete']})"
     )
 
     # 10. Write final smoke_run_manifest.json binding all artifacts & checks
@@ -1186,6 +1241,7 @@ def run_smoke_pipeline(
         },
     )
     write_run_manifest(smoke_run_manifest_path, smoke_run_manifest)
+    _log_progress(f"Exported all 8 smoke artifacts & manifest to {out_dir}")
 
     return {
         "output_dir": str(out_dir),
@@ -1247,20 +1303,24 @@ def main():
     extra = result["manifest"]["extra"]
     print(
         json.dumps(
-            {
-                "status": "passed",
-                "output_dir": result["output_dir"],
-                "manifest_path": result["manifest_path"],
-                "official_test_evaluated": extra["official_test_evaluated"],
-                "diagnostic_smoke_only": extra["diagnostic_smoke_only"],
-                "encoder_frozen_verified": extra["encoder"]["encoder_frozen_verified"],
-                "reload_parity_passed": extra["reload_parity"]["reload_parity_passed"],
-                "resume_parity_passed": extra["resume_parity"]["resume_parity_passed"],
-                "smoke_dev_macro_ap50_diagnostic_only": extra["smoke_dev_eval_summary"][
-                    "macro_ap50"
-                ],
-            }
-        )
+            to_json_native(
+                {
+                    "status": "passed",
+                    "output_dir": result["output_dir"],
+                    "manifest_path": result["manifest_path"],
+                    "official_test_evaluated": extra["official_test_evaluated"],
+                    "diagnostic_smoke_only": extra["diagnostic_smoke_only"],
+                    "encoder_frozen_verified": extra["encoder"]["encoder_frozen_verified"],
+                    "reload_parity_passed": extra["reload_parity"]["reload_parity_passed"],
+                    "resume_parity_passed": extra["resume_parity"]["resume_parity_passed"],
+                    "smoke_dev_macro_ap50_diagnostic_only": extra["smoke_dev_eval_summary"][
+                        "macro_ap50"
+                    ],
+                }
+            ),
+            allow_nan=False,
+        ),
+        flush=True,
     )
 
 

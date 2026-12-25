@@ -17,16 +17,88 @@ import contextlib
 import copy
 import io
 import math
+import sys
 
 from .protocol import checked_box, selection_metrics, strict_macro_ap50
+
+
+def _normalize_json_key(key):
+    np = sys.modules.get("numpy")
+    if np is not None:
+        if isinstance(key, np.bool_):
+            return bool(key)
+        if isinstance(key, np.integer):
+            return int(key)
+        if isinstance(key, np.floating):
+            f = float(key)
+            if not math.isfinite(f):
+                raise ValueError(f"Non-finite float key is not JSON serializable: {key!r}")
+            return f
+    if key is None or isinstance(key, (bool, int, str)):
+        return key
+    if isinstance(key, float):
+        if not math.isfinite(key):
+            raise ValueError(f"Non-finite float key is not JSON serializable: {key!r}")
+        return key
+    raise TypeError(f"Mapping key of type {type(key).__name__} is not JSON serializable")
+
+
+def to_json_native(value):
+    """Recursively convert nested containers and NumPy scalars/arrays to native JSON types.
+
+    Does NOT eagerly import ``numpy``; inspects ``sys.modules.get('numpy')`` only when
+    NumPy is already loaded. Raises ``ValueError`` on ``NaN``/``Inf`` and ``TypeError``
+    on unsupported objects (never falls back to ``str()``).
+    """
+    if value is None:
+        return None
+    np = sys.modules.get("numpy")
+    if np is not None:
+        if isinstance(value, np.bool_):
+            return bool(value)
+        if isinstance(value, np.integer):
+            return int(value)
+        if isinstance(value, np.floating):
+            f = float(value)
+            if not math.isfinite(f):
+                raise ValueError(f"Non-finite float is not JSON serializable: {value!r}")
+            return f
+        if isinstance(value, np.ndarray):
+            return to_json_native(value.tolist())
+    if isinstance(value, bool):
+        return bool(value)
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"Non-finite float is not JSON serializable: {value!r}")
+        return float(value)
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [to_json_native(item) for item in value]
+    if isinstance(value, Mapping):
+        return {_normalize_json_key(k): to_json_native(v) for k, v in value.items()}
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
 def _to_json_list(value):
     if value is None:
         return None
-    if hasattr(value, "tolist"):
-        return value.tolist()
-    return list(value)
+    np = sys.modules.get("numpy")
+    if np is not None and isinstance(value, np.ndarray):
+        normalized = to_json_native(value.tolist())
+        if not isinstance(normalized, list):
+            raise TypeError("0-d ndarray cannot be converted to a JSON list")
+        return normalized
+    if isinstance(value, (str, bytes)):
+        raise TypeError(f"Object of type {type(value).__name__} is not a JSON list")
+    if hasattr(value, "tolist") and not isinstance(value, (list, tuple)):
+        normalized = to_json_native(value.tolist())
+        if not isinstance(normalized, list):
+            raise TypeError(f"Object of type {type(value).__name__} is not a JSON list")
+        return normalized
+    return to_json_native(list(value))
 
 
 def _checked_finite_number(value, name):
@@ -323,22 +395,24 @@ def evaluate_task_coco(
             raise ValueError(f"{metric_name} out of valid [0,1] bounds: {val}")
 
     params = coco_eval.params
-    return {
-        "ap50": ap50,
-        "ap_coco": ap_coco,
-        "ap75": ap75,
-        "empty_predictions": empty_predictions,
-        "num_detections": len(cleaned_detections),
-        "num_gt_preferred": num_gt_preferred,
-        "num_images": len(gt_dict["images"]),
-        "coco_eval_params": {
-            "iouType": "bbox",
-            "catIds": _to_json_list(getattr(params, "catIds", [1])),
-            "iouThrs": _to_json_list(getattr(params, "iouThrs", None)),
-            "maxDets": _to_json_list(getattr(params, "maxDets", None)),
-            "areaRngLbl": _to_json_list(getattr(params, "areaRngLbl", None)),
-        },
-    }
+    return to_json_native(
+        {
+            "ap50": ap50,
+            "ap_coco": ap_coco,
+            "ap75": ap75,
+            "empty_predictions": empty_predictions,
+            "num_detections": len(cleaned_detections),
+            "num_gt_preferred": num_gt_preferred,
+            "num_images": len(gt_dict["images"]),
+            "coco_eval_params": {
+                "iouType": "bbox",
+                "catIds": _to_json_list(getattr(params, "catIds", [1])),
+                "iouThrs": _to_json_list(getattr(params, "iouThrs", None)),
+                "maxDets": _to_json_list(getattr(params, "maxDets", None)),
+                "areaRngLbl": _to_json_list(getattr(params, "areaRngLbl", None)),
+            },
+        }
+    )
 
 
 def _build_selection_records(task_id, gt_dict, detections):
@@ -482,24 +556,26 @@ def evaluate_all_tasks(
         abstain_below=abstain_below,
     )
 
-    return {
-        "macro_ap50": macro_ap50,
-        "macro_ap_coco": macro_ap_coco,
-        "per_task": per_task,
-        "pooled_selection": pooled_selection,
-        "coverage": {
-            "tasks_evaluated": 14,
-            "all_complete": True,
-            "total_expected_images": sum(
-                per_task[t]["coverage"]["expected_images"] for t in range(1, 15)
-            ),
-            "total_processed_images": sum(
-                per_task[t]["coverage"]["processed_images"] for t in range(1, 15)
-            ),
-            "per_task": {t: per_task[t]["coverage"] for t in range(1, 15)},
-        },
-        "settings": {
-            "selection_iou_threshold": threshold,
-            "abstain_below": abstain_below,
-        },
-    }
+    return to_json_native(
+        {
+            "macro_ap50": macro_ap50,
+            "macro_ap_coco": macro_ap_coco,
+            "per_task": per_task,
+            "pooled_selection": pooled_selection,
+            "coverage": {
+                "tasks_evaluated": 14,
+                "all_complete": True,
+                "total_expected_images": sum(
+                    per_task[t]["coverage"]["expected_images"] for t in range(1, 15)
+                ),
+                "total_processed_images": sum(
+                    per_task[t]["coverage"]["processed_images"] for t in range(1, 15)
+                ),
+                "per_task": {t: per_task[t]["coverage"] for t in range(1, 15)},
+            },
+            "settings": {
+                "selection_iou_threshold": threshold,
+                "abstain_below": abstain_below,
+            },
+        }
+    )
