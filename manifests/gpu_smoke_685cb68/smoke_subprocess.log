@@ -1,0 +1,20 @@
+[smoke] Starting bounded smoke pipeline (config=legacy_s1_film, device=cuda:0, max_steps=100, resume_check_step=50, official_test=DISABLED)
+[smoke] Loaded verified split & selected subset: fit=64, dev=32, subset_fp=48a39ec15c4e
+[smoke] Built samples: fit_retained=57 (dropped_neg=67, skipped_ann_free=1), dev_retained=78
+[smoke] Loading frozen encoder MobileCLIP-S1 (datacompdr) on cuda:0
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[smoke] Encoding 14 task prompts and caching GT crop embeddings with frozen encoder
+[smoke] Cached 561 unique crop embeddings; frozen encoder hash verified
+[smoke] Step 1/100: loss=0.671133, grad_norm=0.261428, task=10
+[smoke] Step 25/100: loss=0.602962, grad_norm=0.112660, task=10
+[smoke] Step 50/100: loss=0.624131, grad_norm=0.563396, task=3
+[smoke] Step 75/100: loss=0.496136, grad_norm=0.174311, task=11
+[smoke] Step 100/100: loss=0.458908, grad_norm=0.230245, task=2
+[smoke] Verifying checkpoint reload parity and contract-drift rejection
+[smoke] Reload parity PASSED (param_diff=0.0, probe_diff=0.0, mutated_contract_rejected=True)
+[smoke] Verifying interrupt/resume parity (step 50 -> 100)
+[smoke] Resume parity PASSED (max_step_loss_diff=0.00e+00, max_param_diff=0.00e+00)
+[smoke] Running dev-only GT-box diagnostic evaluation across all 14 tasks
+[smoke] Dev-only diagnostic eval completed (macro_ap50=0.3419, all_complete=True)
+[smoke] Exported all 8 smoke artifacts & manifest to /kaggle/working/gpu_smoke
+{"status": "passed", "output_dir": "/kaggle/working/gpu_smoke", "manifest_path": "/kaggle/working/gpu_smoke/smoke_run_manifest.json", "official_test_evaluated": false, "diagnostic_smoke_only": true, "encoder_frozen_verified": true, "reload_parity_passed": true, "resume_parity_passed": true, "smoke_dev_macro_ap50_diagnostic_only": 0.34187057574615504}

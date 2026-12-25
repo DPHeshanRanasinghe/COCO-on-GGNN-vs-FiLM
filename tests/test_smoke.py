@@ -42,6 +42,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT_DIR = REPO_ROOT / "manifests" / "preflight_150a540"
 SAVED_SPLIT_PATH = PREFLIGHT_DIR / "grouped_split_seed42.json"
 PREFLIGHT_EVIDENCE_PATH = PREFLIGHT_DIR / "PREFLIGHT_EVIDENCE.json"
+SMOKE_EVIDENCE_DIR = REPO_ROOT / "manifests" / "gpu_smoke_685cb68"
+SMOKE_EVIDENCE_PATH = SMOKE_EVIDENCE_DIR / "SMOKE_EVIDENCE.json"
 GPU_SMOKE_NOTEBOOK = REPO_ROOT / "notebooks" / "01_kaggle_gpu_smoke.ipynb"
 
 
@@ -301,6 +303,95 @@ class PreflightEvidenceAndSplitTests(unittest.TestCase):
             self.assertTrue(fp.is_file())
             self.assertEqual(fp.stat().st_size, meta["size_bytes"])
             self.assertEqual(sha256_file(fp), meta["sha256"])
+
+    def test_saved_gpu_smoke_evidence_integrity_and_continuity(self):
+        def _reject_non_finite(token: str):
+            raise ValueError(f"Non-finite JSON constant: {token}")
+
+        self.assertTrue(SMOKE_EVIDENCE_PATH.is_file())
+        ev = json.loads(
+            SMOKE_EVIDENCE_PATH.read_text(encoding="utf-8"),
+            parse_constant=_reject_non_finite,
+        )
+        preflight_ev = json.loads(PREFLIGHT_EVIDENCE_PATH.read_text(encoding="utf-8"))
+
+        self.assertEqual(ev["evidence_type"], "bounded_gpu_smoke_diagnostic_only")
+        self.assertTrue(ev["contains_diagnostic_model_metrics"])
+        self.assertFalse(ev["contains_benchmark_results"])
+        self.assertFalse(ev["contains_official_test_results"])
+        self.assertTrue(ev["diagnostic_smoke_only"])
+        self.assertFalse(ev["official_test_evaluated"])
+        self.assertEqual(ev["dev_gt_diagnostic_eval"]["unique_dev_images"], 32)
+        self.assertEqual(ev["dev_gt_diagnostic_eval"]["total_task_image_pairs"], 78)
+        self.assertEqual(ev["kaggle_provenance"]["kaggle_notebook"], "unknown")
+        self.assertEqual(ev["kaggle_provenance"]["kaggle_notebook_version"], "unknown")
+        self.assertIsInstance(ev["pipeline_duration_seconds"], float)
+        self.assertEqual(ev["total_kaggle_runtime_seconds"], "unknown")
+        self.assertIn("smoke_pipeline_only", ev["duration_scope"])
+        self.assertEqual(
+            ev["source_commit"], "685cb688dacc3facde7d124c3dc994e62803c60e"
+        )
+        self.assertFalse(ev["source_git_dirty"])
+        self.assertEqual(
+            ev["dataset_fingerprint"], preflight_ev["dataset_fingerprint"]
+        )
+        self.assertEqual(ev["split_fingerprint"], preflight_ev["split_fingerprint"])
+        self.assertTrue(ev["encoder"]["encoder_frozen_verified"])
+        self.assertEqual(
+            ev["encoder"]["weights_sha256_before"],
+            ev["encoder"]["weights_sha256_after"],
+        )
+        self.assertTrue(ev["training"]["all_losses_finite"])
+        self.assertTrue(ev["training"]["all_grads_finite"])
+        self.assertTrue(ev["reload_parity"]["reload_parity_passed"])
+        self.assertTrue(ev["resume_parity"]["resume_parity_passed"])
+
+        # Ensure zero heavy binary weights/archives are checked into manifests/gpu_smoke_685cb68/.
+        for p in SMOKE_EVIDENCE_DIR.rglob("*"):
+            if p.is_file():
+                self.assertNotIn(
+                    p.suffix.lower(),
+                    {".pt", ".pth", ".zip", ".safetensors"},
+                    msg=f"Unexpected heavy binary artifact in smoke evidence dir: {p}",
+                )
+
+        run_manifest = json.loads(
+            (SMOKE_EVIDENCE_DIR / "smoke_run_manifest.json").read_text(
+                encoding="utf-8"
+            ),
+            parse_constant=_reject_non_finite,
+        )
+        self.assertEqual(
+            run_manifest["git"]["commit_sha"], ev["source_commit"]
+        )
+        self.assertEqual(
+            run_manifest["dataset_fingerprint"], ev["dataset_fingerprint"]
+        )
+        self.assertEqual(run_manifest["split_fingerprint"], ev["split_fingerprint"])
+
+        # Verify every archived file matches exact size, SHA256, strict JSON, and run manifest.
+        for fn, meta in ev["files"].items():
+            fp = SMOKE_EVIDENCE_DIR / fn
+            self.assertTrue(fp.is_file(), msg=f"Missing archived smoke file: {fn}")
+            self.assertEqual(fp.stat().st_size, meta["size_bytes"])
+            self.assertEqual(sha256_file(fp), meta["sha256"])
+            if fp.suffix == ".json":
+                json.loads(
+                    fp.read_text(encoding="utf-8"),
+                    parse_constant=_reject_non_finite,
+                )
+            if meta.get("verified_against_smoke_run_manifest"):
+                art = run_manifest["artifacts"][meta["manifest_artifact_key"]]
+                self.assertEqual(art["size_bytes"], meta["size_bytes"])
+                self.assertEqual(art["sha256"], meta["sha256"])
+
+        # Verify excluded checkpoints are absent from repo and match run manifest hashes.
+        for fn in ("smoke_checkpoint_step50.pt", "smoke_checkpoint_final.pt"):
+            self.assertFalse((SMOKE_EVIDENCE_DIR / fn).exists())
+            meta = ev["excluded_artifacts"][fn]
+            art = run_manifest["artifacts"][meta["manifest_artifact_key"]]
+            self.assertEqual(art["size_bytes"], meta["size_bytes"])
+            self.assertEqual(art["sha256"], meta["sha256"])
 
     def test_load_verified_grouped_split_rejects_tampered_fingerprint_or_overlap(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -643,6 +734,9 @@ class GPUSmokeNotebookAndBundleTests(unittest.TestCase):
                 "manifests/preflight_150a540/grouped_split_seed42.json",
                 "manifests/preflight_150a540/PREFLIGHT_EVIDENCE.json",
                 "manifests/preflight_150a540/preflight_manifest.json",
+                "manifests/gpu_smoke_685cb68/SMOKE_EVIDENCE.json",
+                "manifests/gpu_smoke_685cb68/smoke_run_manifest.json",
+                "manifests/gpu_smoke_685cb68/smoke_dev_eval.json",
                 "notebooks/01_kaggle_gpu_smoke.ipynb",
                 "taskbench/encoders.py",
                 "taskbench/smoke.py",

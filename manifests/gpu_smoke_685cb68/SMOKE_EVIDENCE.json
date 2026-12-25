@@ -1,0 +1,214 @@
+{
+  "evidence_type": "bounded_gpu_smoke_diagnostic_only",
+  "contains_diagnostic_model_metrics": true,
+  "contains_benchmark_results": false,
+  "contains_official_test_results": false,
+  "diagnostic_smoke_only": true,
+  "official_test_evaluated": false,
+  "source_zip": "kaggle_outputs/gpu_smoke_685cb68/results.zip",
+  "source_zip_size_bytes": 14823893,
+  "source_zip_sha256": "6f3f78e65b68b349016269185478e5505a9b3831caaefaca66b0b7557d6a668a",
+  "source_commit": "685cb688dacc3facde7d124c3dc994e62803c60e",
+  "source_branch": "repro/foundation-2026-12-25",
+  "source_git_dirty": false,
+  "bundle_provenance_sha256": "219d6f61a29645f4c5ceca43b997ddc1c585f8b2c12e26ae5b38aaf746faaeb0",
+  "bundle_created_utc": "2026-12-25T11:04:57.568868+00:00",
+  "run_started_utc": "2026-12-25T11:23:24.133669+00:00",
+  "run_completed_utc": "2026-12-25T11:24:33.995564+00:00",
+  "pipeline_duration_seconds": 69.862,
+  "duration_scope": "smoke_pipeline_only (smoke_env_manifest.created_utc to smoke_run_manifest.created_utc; excludes Kaggle notebook startup, pip installs, and pre-subprocess setup)",
+  "total_kaggle_runtime_seconds": "unknown",
+  "kaggle_provenance": {
+    "kaggle_notebook": "unknown",
+    "kaggle_notebook_version": "unknown",
+    "evidenced_input_repo_root": "/kaggle/input/datasets/dpheshanranasinghe/coco-tasks-repro-code/coco_tasks_repro_685cb68",
+    "evidenced_output_dir": "/kaggle/working/gpu_smoke",
+    "provenance_note": "Raw archived outputs record Kaggle input/working paths only; Kaggle notebook name/slug and version are not evidenced in the archived artifacts."
+  },
+  "config_name": "legacy_s1_film",
+  "dataset_fingerprint": "0f6f03f350bd62b2a5c302c58e148ec6ab5d1fef441f37882bc3a6d34aab2def",
+  "split_fingerprint": "e5648f4c2bc934b8aae48aa332ca4915bcf3dcf9e50bfb4b600425233ebe89cc",
+  "smoke_subset_fingerprint": "48a39ec15c4efda43a5d843eb87f656bfde839e145d8423c4560f52f3b80436a",
+  "device": "cuda:0",
+  "hardware": {
+    "cuda_available": true,
+    "cuda_version": "13.0",
+    "gpu_count": 2,
+    "gpu_names": [
+      "Tesla T4",
+      "Tesla T4"
+    ]
+  },
+  "packages": {
+    "python": "3.13.16",
+    "torch": "2.11.0+cu130",
+    "torchvision": "0.26.0+cu130",
+    "open_clip": "4.3.0",
+    "pycocotools": "2.0.11",
+    "numpy": "2.1.3",
+    "PIL": "13.0.0"
+  },
+  "encoder": {
+    "model_name": "MobileCLIP-S1",
+    "pretrained": "datacompdr",
+    "feature_dim": 512,
+    "weights_sha256_before": "746742d3efe1d17f7dd157d8d2e9f3b171df5173ac891a60f0b9f76e638cc7b9",
+    "weights_sha256_after": "746742d3efe1d17f7dd157d8d2e9f3b171df5173ac891a60f0b9f76e638cc7b9",
+    "encoder_frozen_verified": true,
+    "hf_repo_id": "apple/MobileCLIP-S1-OpenCLIP",
+    "hf_commit_hash": "59d35241939f6942255489b83c9068e48ebf57f8",
+    "hf_file_paths": [
+      "open_clip_model.safetensors"
+    ]
+  },
+  "subset_counts": {
+    "fit_unique_images": 64,
+    "dev_unique_images": 32,
+    "fit_declared_pairs": 125,
+    "fit_retained_pairs": 57,
+    "fit_dropped_negative_only_pairs": 67,
+    "fit_skipped_annotation_free_pairs": 1,
+    "dev_declared_pairs": 78,
+    "dev_retained_pairs": 78,
+    "dev_positive_pairs": 40,
+    "dev_negative_only_pairs": 37,
+    "dev_annotation_free_pairs": 1
+  },
+  "training": {
+    "max_steps": 100,
+    "resume_check_step": 50,
+    "all_losses_finite": true,
+    "all_grads_finite": true,
+    "first_loss": 0.6711333990097046,
+    "final_loss": 0.4589078426361084,
+    "max_param_delta_from_init": 0.08753985911607742
+  },
+  "reload_parity": {
+    "reload_parity_passed": true,
+    "max_abs_param_diff": 0.0,
+    "max_abs_probe_diff": 0.0,
+    "mutated_contract_rejected": true
+  },
+  "resume_parity": {
+    "resume_parity_passed": true,
+    "resume_check_step": 50,
+    "max_abs_step_loss_diff": 0.0,
+    "max_abs_final_param_diff": 0.0
+  },
+  "crop_audit": {
+    "total_skipped_degenerate_boxes": 0,
+    "silent_whole_image_fallback_used": false
+  },
+  "dev_gt_diagnostic_eval": {
+    "eval_mode": "smoke_dev_gt_boxes_diagnostic_only",
+    "diagnostic_smoke_only": true,
+    "official_test_evaluated": false,
+    "tasks_evaluated": 14,
+    "coverage_all_complete": true,
+    "unique_dev_images": 32,
+    "total_task_image_pairs": 78,
+    "total_processed_images": 78,
+    "macro_ap50": 0.34187057574615504,
+    "macro_ap_coco": 0.34187057574615504,
+    "pooled_positive_pairs": 40,
+    "pooled_hits": 15,
+    "top1_success_positive": 0.375,
+    "negative_false_selections": 37,
+    "negative_correct_abstentions": 1,
+    "negative_false_selection_rate": 0.9736842105263158
+  },
+  "files": {
+    "smoke_run_manifest.json": {
+      "archive_path": "gpu_smoke/smoke_run_manifest.json",
+      "size_bytes": 6401,
+      "sha256": "a8b9467d6ca773f0b0d3dd80e25530707a0d1e8f0fee16a76fdb896e36a4464a",
+      "verified_against_results_zip": true,
+      "verified_against_smoke_run_manifest": false,
+      "note": "Primary run manifest; verified directly against results.zip."
+    },
+    "smoke_env_manifest.json": {
+      "archive_path": "gpu_smoke/smoke_env_manifest.json",
+      "size_bytes": 2273,
+      "sha256": "3515ad0609aa67efe27a4b15713c18685473950379ca430991e26ddf219df8ac",
+      "verified_against_results_zip": true,
+      "verified_against_smoke_run_manifest": true,
+      "manifest_artifact_key": "smoke_env_manifest"
+    },
+    "smoke_config.json": {
+      "archive_path": "gpu_smoke/smoke_config.json",
+      "size_bytes": 672,
+      "sha256": "ce5ccdb7a62e641823df7c21dc0ffdc634def9129545dc55a8ed1393e57020e1",
+      "verified_against_results_zip": true,
+      "verified_against_smoke_run_manifest": true,
+      "manifest_artifact_key": "smoke_config"
+    },
+    "smoke_subset.json": {
+      "archive_path": "gpu_smoke/smoke_subset.json",
+      "size_bytes": 6315,
+      "sha256": "154f2edecc8782a7b551399a79c6bc91b176ac9c2f0058b1c77d0f5de1c7a501",
+      "verified_against_results_zip": true,
+      "verified_against_smoke_run_manifest": true,
+      "manifest_artifact_key": "smoke_subset"
+    },
+    "smoke_step_log.json": {
+      "archive_path": "gpu_smoke/smoke_step_log.json",
+      "size_bytes": 27617,
+      "sha256": "8576edd19a9d90eab2d681ce82d44cd2f99bb2568a8fd4ccf985799f7a05982f",
+      "verified_against_results_zip": true,
+      "verified_against_smoke_run_manifest": true,
+      "manifest_artifact_key": "smoke_step_log"
+    },
+    "smoke_dev_eval.json": {
+      "archive_path": "gpu_smoke/smoke_dev_eval.json",
+      "size_bytes": 27507,
+      "sha256": "1033b753c111042397ae7c5aec59e3f081f9b7ab4bad848d1cb1c24ef93ce6c3",
+      "verified_against_results_zip": true,
+      "verified_against_smoke_run_manifest": true,
+      "manifest_artifact_key": "smoke_dev_eval"
+    },
+    "smoke_subprocess.log": {
+      "archive_path": "gpu_smoke/smoke_subprocess.log",
+      "size_bytes": 1898,
+      "sha256": "a838f58d8dfb502ee946cacceca171b1fb5ecf283cd5adf9d7712b186cb646d4",
+      "verified_against_results_zip": true,
+      "verified_against_smoke_run_manifest": false,
+      "note": "Notebook subprocess stdout/stderr capture; verified directly against results.zip."
+    },
+    "torch_constraints.txt": {
+      "archive_path": "gpu_smoke/torch_constraints.txt",
+      "size_bytes": 46,
+      "sha256": "7120835868026168fd513e3e6b776c2db71a626cfc2776135f103687fb26f154",
+      "verified_against_results_zip": true,
+      "verified_against_smoke_run_manifest": false,
+      "note": "Pinned CUDA torch/torchvision pip constraints generated by notebook; verified directly against results.zip."
+    }
+  },
+  "excluded_artifacts": {
+    "smoke_checkpoint_step50.pt": {
+      "archive_path": "gpu_smoke/smoke_checkpoint_step50.pt",
+      "size_bytes": 8315330,
+      "sha256": "b38b19138c4bdf892860a77ab6de079da12d05f1a226d6d158dc640592e0d9a2",
+      "verified_against_results_zip": true,
+      "verified_against_smoke_run_manifest": true,
+      "manifest_artifact_key": "smoke_checkpoint_mid",
+      "reason": "Heavy binary smoke checkpoint (~8.3 MB) kept out of git; retained in external results.zip archive."
+    },
+    "smoke_checkpoint_final.pt": {
+      "archive_path": "gpu_smoke/smoke_checkpoint_final.pt",
+      "size_bytes": 8315265,
+      "sha256": "841d2066668a429d0f35439b8368a52f8a931619c5df0839b66b727fe0a47a9a",
+      "verified_against_results_zip": true,
+      "verified_against_smoke_run_manifest": true,
+      "manifest_artifact_key": "smoke_checkpoint_final",
+      "reason": "Heavy binary smoke checkpoint (~8.3 MB) kept out of git; retained in external results.zip archive."
+    },
+    "__huggingface_repos__.json": {
+      "archive_path": "__huggingface_repos__.json",
+      "size_bytes": 180,
+      "sha256": "3de7aedb5d2812016cd05598c102c02e52c46ca377d948aeead89eaa8cc32f99",
+      "verified_against_results_zip": true,
+      "verified_against_smoke_run_manifest": false,
+      "reason": "Kaggle HuggingFace download tracker omitted as dunder file; repoId, commitHash, and filePaths recorded under encoder metadata above."
+    }
+  }
+}
