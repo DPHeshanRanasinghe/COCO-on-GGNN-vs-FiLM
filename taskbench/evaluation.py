@@ -967,6 +967,15 @@ def evaluate_oracle_selection_all_tasks(
     - Oracle ``selection_records`` keep ALL candidates in their original deterministic
       order scored by ``max_iou`` and are evaluated through ``evaluate_all_tasks``
       with ``abstain_below=threshold``.
+
+    Scientific interpretation:
+    - Max-IoU oracle COCO AP (``macro_ap50``, ``macro_ap_coco``) is a **diagnostic
+      reference** for the fixed detector proposal set — NOT a proven mathematical AP
+      upper bound, because COCO AP depends on global cross-image score ranking and
+      precision-recall curve shaping across all detections.
+    - For the fixed proposal set, ``preferred_proposal_image_recall`` / oracle
+      ``top1_success_positive`` (with ``conditional_selection_accuracy == 1.0``)
+      provides the relevant top-1 selection ceiling.
     """
     thr = _checked_finite_number(threshold, "IoU threshold")
     if not 0.0 < thr <= 1.0:
@@ -1066,7 +1075,24 @@ def evaluate_oracle_selection_all_tasks(
                     "positive-pair candidates are scored by max IoU against non-crowd preferred "
                     "GT boxes (0.0 on negative pairs); oracle detections retain candidates with "
                     "max_iou >= threshold scored by max_iou, and selection_records retain all "
-                    "candidates in original order evaluated with abstain_below = threshold."
+                    "candidates in original order evaluated with abstain_below = threshold. "
+                    "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical "
+                    "AP upper bound, because AP depends on global cross-image score ranking and "
+                    "precision-recall curve shaping); preferred_proposal_image_recall / oracle "
+                    "top1_success_positive (conditional_selection_accuracy == 1.0) provides the "
+                    "relevant top-1 selection ceiling for the fixed proposal set."
+                ),
+                "ap_interpretation": "diagnostic_reference_not_mathematical_ap_upper_bound",
+                "is_proven_mathematical_ap_upper_bound": False,
+                "ap_diagnostic_note": (
+                    "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical "
+                    "AP upper bound, because COCO AP depends on global cross-image score ranking "
+                    "and precision-recall curve shaping)."
+                ),
+                "selection_ceiling_note": (
+                    "For the fixed proposal set, preferred_proposal_image_recall / oracle "
+                    "top1_success_positive (conditional_selection_accuracy == 1.0) provides the "
+                    "relevant top-1 selection ceiling."
                 ),
                 "iou_threshold": thr,
                 "abstain_below": thr,

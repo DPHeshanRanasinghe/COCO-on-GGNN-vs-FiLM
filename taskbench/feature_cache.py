@@ -87,6 +87,13 @@ DEFAULT_PINNED_ULTRALYTICS_VERSION = "8.3.100"
 DEFAULT_SAVED_SPLIT_PATH = "manifests/preflight_150a540/grouped_split_seed42.json"
 
 FULL_DEV_CANDIDATE_SCOPE = "full_dev_split_only"
+# First-baseline default storage precision is float32 (tight 1e-5 parity tolerance).
+# float16 is preserved strictly as an explicitly labeled optional precision experiment
+# with its own separate cache_binding_fingerprint (storage_dtype="float16").
+# FP16 storage is NOT numerically identical to FP32 and must never share bindings
+# or parity reports with FP32 caches.
+DEFAULT_STORAGE_DTYPE = "float32"
+OPTIONAL_PRECISION_EXPERIMENT_DTYPES = frozenset({"float16"})
 VALID_STORAGE_DTYPES = frozenset({"float16", "float32"})
 VALID_SPLIT_ROLES = frozenset({"fit", "dev"})
 VALID_CACHE_KINDS = frozenset(
@@ -1236,7 +1243,7 @@ def build_sharded_gt_crop_feature_cache(
     encoder_pretrained: Optional[str] = None,
     feature_dim: Optional[int] = None,
     preprocessing_id: str = DEFAULT_PREPROCESSING_ID,
-    storage_dtype: str = "float16",
+    storage_dtype: str = DEFAULT_STORAGE_DTYPE,
     shard_size: int = 512,
     batch_size: int = 64,
     resume: bool = True,
@@ -1245,7 +1252,13 @@ def build_sharded_gt_crop_feature_cache(
     expected_dev_count: Optional[int] = None,
     repo_root: str | Path = ".",
 ) -> dict[str, Any]:
-    """Build a resumable, sharded deterministic GT-crop feature cache (fit or dev only)."""
+    """Build a resumable, sharded deterministic GT-crop feature cache (fit or dev only).
+
+    Defaults to ``storage_dtype="float32"`` for the first full baseline.
+    ``storage_dtype="float16"`` is supported strictly as an explicitly labeled optional
+    precision experiment with its own separate ``binding_fingerprint`` (FP16 storage is
+    NOT numerically identical to FP32 and must never share bindings with FP32).
+    """
     t0 = time.perf_counter()
     if split_role not in VALID_SPLIT_ROLES:
         raise ValueError(
@@ -2454,7 +2467,7 @@ def build_sharded_dev_detector_crop_feature_cache(
     encoder_pretrained: Optional[str] = None,
     feature_dim: Optional[int] = None,
     preprocessing_id: str = DEFAULT_PREPROCESSING_ID,
-    storage_dtype: str = "float16",
+    storage_dtype: str = DEFAULT_STORAGE_DTYPE,
     shard_size: int = 512,
     batch_size: int = 64,
     resume: bool = True,
@@ -2464,7 +2477,13 @@ def build_sharded_dev_detector_crop_feature_cache(
     strict_candidate_dependencies: bool = True,
     repo_root: str | Path = ".",
 ) -> dict[str, Any]:
-    """Build a resumable sharded dev detector-crop feature cache bound to candidate cache + encoder."""
+    """Build a resumable sharded dev detector-crop feature cache bound to candidate cache + encoder.
+
+    Defaults to ``storage_dtype="float32"`` for the first full baseline.
+    ``storage_dtype="float16"`` is supported strictly as an explicitly labeled optional
+    precision experiment with its own separate ``binding_fingerprint`` (FP16 storage is
+    NOT numerically identical to FP32 and must never share bindings with FP32).
+    """
     t0 = time.perf_counter()
     if storage_dtype not in VALID_STORAGE_DTYPES:
         raise ValueError(
@@ -3242,18 +3261,49 @@ def verify_online_vs_cached_parity(
         }
 
     cache_has_any_boxes = int(reader.manifest.get("total_boxes", 0)) > 0
+    sampled_images_count = len(sampled_ids)
+    sampled_images_ok = sampled_images_count > 0
     boxes_check_ok = (total_boxes_compared > 0) if cache_has_any_boxes else True
     feature_parity_passed = (
-        boxes_check_ok
+        sampled_images_ok
+        and boxes_check_ok
         and max_abs_feature_diff <= resolved_feature_atol
         and task_prompt_max_abs_diff <= TASK_PROMPT_PARITY_ATOL
     )
-    score_parity_passed = boxes_check_ok and (
-        overall_max_abs_score_diff <= resolved_score_atol
+    score_parity_passed = (
+        sampled_images_ok
+        and boxes_check_ok
+        and (overall_max_abs_score_diff <= resolved_score_atol)
     )
     passed = bool(
-        feature_parity_passed and score_parity_passed and encoder_frozen_verified
+        sampled_images_ok
+        and feature_parity_passed
+        and score_parity_passed
+        and encoder_frozen_verified
     )
+
+    feature_cache_manifest_path = Path(feature_cache_dir).resolve() / "cache_manifest.json"
+    feature_cache_manifest_sha256 = sha256_file(feature_cache_manifest_path)
+    feature_cache_created_utc = reader.manifest.get("created_utc")
+    feature_cache_shard_hashes = {
+        str(int(entry["shard_index"])): str(entry["sha256"])
+        for entry in sorted(
+            reader.manifest.get("shards", []),
+            key=lambda item: int(item["shard_index"]),
+        )
+    }
+    feature_cache_shards_fingerprint = _canonical_sha256(feature_cache_shard_hashes)
+
+    candidate_cache_manifest_sha256: Optional[str] = None
+    candidate_cache_created_utc: Optional[str] = None
+    detector_weights_sha256: Optional[str] = None
+    if cand_reader is not None:
+        candidate_cache_manifest_path = (
+            Path(candidate_cache_dir).resolve() / "cache_manifest.json"
+        )
+        candidate_cache_manifest_sha256 = sha256_file(candidate_cache_manifest_path)
+        candidate_cache_created_utc = cand_reader.manifest.get("created_utc")
+        detector_weights_sha256 = reader.binding_contract.get("detector_weights_sha256")
 
     report: dict[str, Any] = to_json_native(
         {
@@ -3265,11 +3315,17 @@ def verify_online_vs_cached_parity(
             "cache_kind": reader.cache_kind,
             "split_role": reader.split_role,
             "feature_cache_dir": str(Path(feature_cache_dir).resolve()),
+            "feature_cache_manifest_sha256": feature_cache_manifest_sha256,
+            "feature_cache_created_utc": feature_cache_created_utc,
+            "feature_cache_shard_hashes": feature_cache_shard_hashes,
+            "feature_cache_shards_fingerprint": feature_cache_shards_fingerprint,
             "candidate_cache_dir": (
                 str(Path(candidate_cache_dir).resolve())
                 if candidate_cache_dir is not None
                 else None
             ),
+            "candidate_cache_manifest_sha256": candidate_cache_manifest_sha256,
+            "candidate_cache_created_utc": candidate_cache_created_utc,
             "dataset_fingerprint": split_data["dataset_fingerprint"],
             "split_fingerprint": split_data["split_fingerprint"],
             "task_prompts_fingerprint": reader.binding_contract[
@@ -3279,8 +3335,11 @@ def verify_online_vs_cached_parity(
             "candidate_cache_fingerprint": (
                 cand_reader.cache_fingerprint if cand_reader is not None else None
             ),
+            "detector_weights_sha256": detector_weights_sha256,
             "storage_dtype": reader.storage_dtype,
             "compute_dtype": "float32",
+            "sampled_images": sampled_images_count,
+            "verified_crops": total_boxes_compared,
             "tolerances": {
                 "feature_atol": resolved_feature_atol,
                 "score_atol": resolved_score_atol,
@@ -3296,7 +3355,8 @@ def verify_online_vs_cached_parity(
             "sampling": {
                 "seed": seed,
                 "requested_sample_images": req_sample_images,
-                "sampled_image_count": len(sampled_ids),
+                "sampled_images": sampled_images_count,
+                "sampled_image_count": sampled_images_count,
                 "sampled_image_ids": sampled_ids,
                 "positive_images_sampled": sum(1 for i in sampled_ids if i in pos_ids),
                 "negative_only_images_sampled": sum(
@@ -3306,6 +3366,7 @@ def verify_online_vs_cached_parity(
                     1 for i in sampled_ids if i in empty_cand_ids
                 ),
                 "empty_images_verified": empty_images_verified,
+                "verified_crops": total_boxes_compared,
                 "total_boxes_compared": total_boxes_compared,
                 "total_pairs_scored": total_pairs_scored,
             },
@@ -3358,7 +3419,7 @@ def build_all_baseline_caches(
     encoder_pretrained: Optional[str] = None,
     feature_dim: Optional[int] = None,
     preprocessing_id: str = DEFAULT_PREPROCESSING_ID,
-    storage_dtype: str = "float16",
+    storage_dtype: str = DEFAULT_STORAGE_DTYPE,
     shard_size: int = 512,
     batch_size: int = 64,
     resume: bool = True,
@@ -3379,7 +3440,12 @@ def build_all_baseline_caches(
     skip_parity: bool = False,
     repo_root: str | Path = ".",
 ) -> dict[str, Any]:
-    """Build fit GT, dev GT, dev YOLO candidate, and dev detector-crop caches + parity reports."""
+    """Build fit GT, dev GT, dev YOLO candidate, and dev detector-crop caches + parity reports.
+
+    Defaults to ``storage_dtype="float32"`` for the first full baseline.
+    ``storage_dtype="float16"`` is an explicitly separated optional precision experiment
+    with its own distinct ``cache_binding_fingerprint`` (never interchangeable with FP32).
+    """
     t0 = time.perf_counter()
     out_dir = Path(output_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -3516,6 +3582,12 @@ def build_all_baseline_caches(
             repo_root=repo_root,
         )
 
+    parity_report_files: dict[str, str] = {
+        "fit_gt_features": "parity_fit_gt.json",
+        "dev_gt_features": "parity_dev_gt.json",
+        "dev_detector_features": "parity_dev_detector.json",
+    }
+
     if not skip_parity:
         if "fit_gt_features" in caches or (fit_gt_dir / "cache_manifest.json").is_file():
             parity_reports["fit_gt_features"] = verify_online_vs_cached_parity(
@@ -3524,7 +3596,7 @@ def build_all_baseline_caches(
                 train_images_dir=train_images_dir,
                 split_path=split_data,
                 encoder=shared_encoder,
-                output_path=out_dir / "parity_fit_gt.json",
+                output_path=out_dir / parity_report_files["fit_gt_features"],
                 sample_images=sample_images,
                 seed=seed,
                 feature_atol=feature_atol,
@@ -3539,7 +3611,7 @@ def build_all_baseline_caches(
                 train_images_dir=train_images_dir,
                 split_path=split_data,
                 encoder=shared_encoder,
-                output_path=out_dir / "parity_dev_gt.json",
+                output_path=out_dir / parity_report_files["dev_gt_features"],
                 sample_images=sample_images,
                 seed=seed + 1,
                 feature_atol=feature_atol,
@@ -3558,7 +3630,7 @@ def build_all_baseline_caches(
                 train_images_dir=train_images_dir,
                 split_path=split_data,
                 encoder=shared_encoder,
-                output_path=out_dir / "parity_dev_detector.json",
+                output_path=out_dir / parity_report_files["dev_detector_features"],
                 sample_images=sample_images,
                 seed=seed + 2,
                 feature_atol=feature_atol,
@@ -3576,6 +3648,12 @@ def build_all_baseline_caches(
             "created_utc": datetime.now(timezone.utc).isoformat(),
             "official_test_excluded": True,
             "official_test_evaluated": False,
+            "storage_dtype": storage_dtype,
+            "precision_mode": (
+                "first_baseline_default_float32"
+                if storage_dtype == "float32"
+                else "optional_precision_experiment_float16"
+            ),
             "dataset_fingerprint": split_data["dataset_fingerprint"],
             "split_fingerprint": split_data["split_fingerprint"],
             "output_dir": str(out_dir),
@@ -3602,7 +3680,12 @@ def build_all_baseline_caches(
             ),
             "parity_reports": {
                 k: {
+                    "report_file": parity_report_files[k],
                     "passed": r["passed"],
+                    "binding_fingerprint": r["binding_fingerprint"],
+                    "feature_cache_manifest_sha256": r["feature_cache_manifest_sha256"],
+                    "sampled_images": r["sampled_images"],
+                    "verified_crops": r["verified_crops"],
                     "max_abs_feature_diff": r["feature_parity"]["max_abs_feature_diff"],
                     "max_abs_score_diff": r["score_parity"]["max_abs_score_diff"],
                     "sampled_image_count": r["sampling"]["sampled_image_count"],
@@ -3678,7 +3761,12 @@ def _add_encoder_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--storage-dtype",
         choices=sorted(VALID_STORAGE_DTYPES),
-        default="float16",
+        default=DEFAULT_STORAGE_DTYPE,
+        help=(
+            "Cached crop feature storage dtype (default: 'float32' for the first full baseline; "
+            "'float16' is an optional precision experiment with a separate cache_binding_fingerprint "
+            "and is NOT numerically identical to float32)."
+        ),
     )
     parser.add_argument("--batch-size", type=int, default=64)
 

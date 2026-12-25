@@ -697,6 +697,31 @@ class TestShardedDevYoloDetectorCachesAndParity(unittest.TestCase):
             self.assertFalse(parity_f16["official_test_evaluated"])
             self.assertEqual(parity_f16["tolerances"]["feature_atol"], 2e-3)
             self.assertEqual(parity_f16["tolerances"]["score_atol"], 5e-3)
+            self.assertEqual(parity_f16["sampled_images"], 5)
+            self.assertGreater(parity_f16["verified_crops"], 0)
+            self.assertEqual(
+                parity_f16["feature_cache_manifest_sha256"],
+                fc.sha256_file(det_feat_dir_f16 / "cache_manifest.json"),
+            )
+            self.assertEqual(
+                parity_f16["feature_cache_created_utc"],
+                det_feat_manifest["created_utc"],
+            )
+            self.assertEqual(
+                len(parity_f16["feature_cache_shards_fingerprint"]), 64
+            )
+            self.assertEqual(
+                parity_f16["candidate_cache_manifest_sha256"],
+                fc.sha256_file(cand_dir / "cache_manifest.json"),
+            )
+            self.assertEqual(
+                parity_f16["candidate_cache_fingerprint"],
+                cand_manifest["cache_fingerprint"],
+            )
+            self.assertEqual(
+                parity_f16["detector_weights_sha256"],
+                fc.VERIFIED_YOLOV8N_WEIGHTS_SHA256,
+            )
             self.assertEqual(parity_f16["sampling"]["empty_candidate_images_sampled"], 1)
             self.assertEqual(
                 sorted(parity_f16["score_parity"]["per_head"].keys()),
@@ -726,6 +751,13 @@ class TestShardedDevYoloDetectorCachesAndParity(unittest.TestCase):
                 seed=42,
             )
             self.assertTrue(parity_gt_f32["passed"])
+            self.assertEqual(parity_gt_f32["sampled_images"], 5)
+            self.assertGreater(parity_gt_f32["verified_crops"], 0)
+            self.assertEqual(
+                parity_gt_f32["feature_cache_manifest_sha256"],
+                fc.sha256_file(gt_f32_dir / "cache_manifest.json"),
+            )
+            self.assertIsNone(parity_gt_f32["candidate_cache_manifest_sha256"])
             self.assertEqual(parity_gt_f32["tolerances"]["feature_atol"], 1e-5)
             self.assertEqual(parity_gt_f32["tolerances"]["score_atol"], 1e-5)
             self.assertLessEqual(parity_gt_f32["feature_parity"]["max_abs_feature_diff"], 1e-5)
@@ -878,6 +910,22 @@ class TestBuildAllAndCLI(unittest.TestCase):
                 repo_root=REPO_ROOT,
             )
             self.assertTrue(summary["all_parity_passed"])
+            self.assertEqual(summary["storage_dtype"], "float16")
+            self.assertEqual(
+                summary["precision_mode"], "optional_precision_experiment_float16"
+            )
+            self.assertEqual(
+                summary["parity_reports"]["fit_gt_features"]["report_file"],
+                "parity_fit_gt.json",
+            )
+            self.assertEqual(
+                summary["parity_reports"]["dev_gt_features"]["report_file"],
+                "parity_dev_gt.json",
+            )
+            self.assertEqual(
+                summary["parity_reports"]["dev_detector_features"]["report_file"],
+                "parity_dev_detector.json",
+            )
             self.assertTrue(summary["official_test_excluded"])
             self.assertFalse(summary["official_test_evaluated"])
             self.assertTrue((out_dir / "cache_build_summary.json").is_file())
@@ -911,8 +959,154 @@ class TestBuildAllAndCLI(unittest.TestCase):
                 )
                 self.assertGreater(timing["shards_resumed"], 0)
 
+    def test_float32_default_and_float16_separate_binding_experiment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            ds = _create_synthetic_dataset(tmp_path, num_fit=4, num_dev=4)
+            encoder = DeterministicStubEncoder(feature_dim=32, seed=41)
+            detector = _make_stub_detector(empty_image_ids={ds["dev_ids"][-1]})
+
+            # 1. All builders default to storage_dtype="float32"
+            out_default = tmp_path / "default_f32"
+            summary_f32 = fc.build_all_baseline_caches(
+                annotations_dir=ds["annotations_dir"],
+                train_images_dir=ds["train_images_dir"],
+                split_path=ds["split_path"],
+                output_dir=out_default,
+                encoder=encoder,
+                detector=detector,
+                shard_size=2,
+                batch_size=4,
+                resume=False,
+                sample_images=4,
+                seed=42,
+                repo_root=REPO_ROOT,
+            )
+            self.assertEqual(summary_f32["storage_dtype"], "float32")
+            self.assertEqual(
+                summary_f32["precision_mode"], "first_baseline_default_float32"
+            )
+            self.assertTrue(summary_f32["all_parity_passed"])
+
+            fit_f32_reader = fc.ShardedFeatureCacheReader(out_default / "fit_gt_features")
+            det_f32_reader = fc.ShardedFeatureCacheReader(
+                out_default / "dev_detector_features"
+            )
+            self.assertEqual(fit_f32_reader.storage_dtype, "float32")
+            self.assertEqual(det_f32_reader.storage_dtype, "float32")
+
+            # Direct GT and dev-detector builders also default to float32
+            direct_gt_dir = tmp_path / "direct_gt_default"
+            m_direct_gt = fc.build_sharded_gt_crop_feature_cache(
+                annotations_dir=ds["annotations_dir"],
+                train_images_dir=ds["train_images_dir"],
+                split_path=ds["split_path"],
+                split_role="fit",
+                output_dir=direct_gt_dir,
+                encoder=encoder,
+                shard_size=2,
+                repo_root=REPO_ROOT,
+            )
+            self.assertEqual(m_direct_gt["binding_contract"]["storage_dtype"], "float32")
+
+            direct_det_dir = tmp_path / "direct_det_default"
+            m_direct_det = fc.build_sharded_dev_detector_crop_feature_cache(
+                candidate_cache_dir=out_default / "dev_yolo_candidates",
+                train_images_dir=ds["train_images_dir"],
+                split_path=ds["split_path"],
+                output_dir=direct_det_dir,
+                encoder=encoder,
+                shard_size=2,
+                repo_root=REPO_ROOT,
+            )
+            self.assertEqual(m_direct_det["binding_contract"]["storage_dtype"], "float32")
+
+            # 2. Explicit float16 optional precision experiment produces separate binding fingerprints
+            out_f16 = tmp_path / "optional_f16"
+            summary_f16 = fc.build_all_baseline_caches(
+                annotations_dir=ds["annotations_dir"],
+                train_images_dir=ds["train_images_dir"],
+                split_path=ds["split_path"],
+                output_dir=out_f16,
+                encoder=encoder,
+                detector=_make_stub_detector(empty_image_ids={ds["dev_ids"][-1]}),
+                storage_dtype="float16",
+                shard_size=2,
+                batch_size=4,
+                resume=False,
+                sample_images=4,
+                seed=42,
+                repo_root=REPO_ROOT,
+            )
+            self.assertEqual(summary_f16["storage_dtype"], "float16")
+            self.assertEqual(
+                summary_f16["precision_mode"], "optional_precision_experiment_float16"
+            )
+            self.assertTrue(summary_f16["all_parity_passed"])
+
+            for slot in ("fit_gt_features", "dev_gt_features", "dev_detector_features"):
+                self.assertNotEqual(
+                    summary_f32["binding_fingerprints"][slot],
+                    summary_f16["binding_fingerprints"][slot],
+                    msg=f"float32 and float16 must have distinct binding_fingerprint for {slot}",
+                )
+
+            # 3. Cross-dtype binding MUST be rejected by both contract verification and reader
+            fit_f16_reader = fc.ShardedFeatureCacheReader(out_f16 / "fit_gt_features")
+            with self.assertRaises(ValueError):
+                fc.verify_cache_binding_contract(
+                    fit_f16_reader.binding_contract,
+                    fit_f32_reader.binding_contract,
+                    strict_dependencies=True,
+                )
+            with self.assertRaises(ValueError):
+                fc.ShardedFeatureCacheReader(
+                    out_f16 / "fit_gt_features",
+                    expected_contract=fit_f32_reader.binding_contract,
+                )
+            with self.assertRaises(ValueError):
+                fc.ShardedFeatureCacheReader(
+                    out_default / "fit_gt_features",
+                    expected_contract=fit_f16_reader.binding_contract,
+                )
+
     def test_cli_parser_all_subcommands_and_flags(self):
         parser = fc.build_cli_parser()
+
+        # Verify float32 is the CLI default across all feature-cache subcommands
+        a1_default = parser.parse_args(
+            [
+                "build-gt-cache",
+                "--annotations", "/tmp/ann",
+                "--train-images", "/tmp/img",
+                "--split", "/tmp/split.json",
+                "--split-role", "fit",
+                "--output", "/tmp/out",
+            ]
+        )
+        self.assertEqual(a1_default.storage_dtype, "float32")
+
+        a3_default = parser.parse_args(
+            [
+                "build-dev-detector-features",
+                "--candidate-cache", "/tmp/yolo",
+                "--train-images", "/tmp/img",
+                "--split", "/tmp/split.json",
+                "--output", "/tmp/det_feats",
+            ]
+        )
+        self.assertEqual(a3_default.storage_dtype, "float32")
+
+        a5_default = parser.parse_args(
+            [
+                "build-all",
+                "--annotations", "/tmp/ann",
+                "--train-images", "/tmp/img",
+                "--split", "/tmp/split.json",
+                "--output", "/tmp/all",
+            ]
+        )
+        self.assertEqual(a5_default.storage_dtype, "float32")
 
         a1 = parser.parse_args(
             [
@@ -928,6 +1122,7 @@ class TestBuildAllAndCLI(unittest.TestCase):
             ]
         )
         self.assertEqual(a1.command, "build-gt-cache")
+        self.assertEqual(a1.storage_dtype, "float16")
         self.assertEqual(a1.expected_fit_count, 24243)
         self.assertEqual(a1.expected_dev_count, 6061)
         self.assertTrue(a1.resume)

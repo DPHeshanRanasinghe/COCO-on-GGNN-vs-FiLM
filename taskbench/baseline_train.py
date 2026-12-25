@@ -12,7 +12,7 @@ Hard scientific boundaries:
 - ZERO threshold tuning (abstain_below=None fixed, threshold_tuning_performed=False).
 - ZERO architecture or encoder changes: strictly driven by existing configs/*.json.
 - Hard-verifies cache binding contracts across fit GT, dev YOLO, dev detector features,
-  optional dev GT features, and optional online-vs-cached parity reports.
+  optional dev GT features, and MANDATORY fresh online-vs-cached parity reports.
 - Refuses pre-split historical checkpoints in controlled baseline comparisons and
   explicitly flags training-population changes to prevent confounded attribution.
 """
@@ -49,6 +49,7 @@ from .evaluation import (
 from .feature_cache import (
     ShardedCandidateCacheReader,
     ShardedFeatureCacheReader,
+    _canonical_sha256,
     load_verified_split,
 )
 from .manifest import (
@@ -81,6 +82,23 @@ POPULATION_POSITIVE_AND_NEGATIVE = "positive_and_negative_fit_pairs"
 SELECTION_METRIC_NAME = "dev_detector_macro_ap50"
 SELECTION_TIE_BREAK_RULE = "higher_macro_ap_coco_then_lower_epoch"
 DEFAULT_MAX_CACHED_SHARDS = 256
+
+PARITY_SLOT_FILENAMES: dict[str, str] = {
+    "fit_gt_features": "parity_fit_gt.json",
+    "dev_detector_features": "parity_dev_detector.json",
+    "dev_gt_features": "parity_dev_gt.json",
+}
+
+ORACLE_AP_INTERPRETATION = (
+    "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical "
+    "AP upper bound, because COCO AP depends on global cross-image score ranking "
+    "and precision-recall curve shaping)."
+)
+ORACLE_SELECTION_CEILING_NOTE = (
+    "For the fixed detector proposal set, preferred_proposal_image_recall / oracle "
+    "top1_success_positive (conditional_selection_accuracy == 1.0) provides the "
+    "relevant top-1 selection ceiling."
+)
 
 
 def _log_progress(message: str) -> None:
@@ -229,16 +247,186 @@ def _architecture_family(head_id: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 1. Cache Binding & Parity Verification
+# 1. Cache Binding & Mandatory Parity Verification
 # ---------------------------------------------------------------------------
 
 
-def _verify_single_parity_report(
+def _parse_iso_utc(timestamp: Any, *, field_name: str, source: Path) -> datetime:
+    if not isinstance(timestamp, str) or not timestamp.strip():
+        raise ValueError(
+            f"Parity report {source} missing valid ISO-8601 UTC timestamp for {field_name!r}"
+        )
+    text = timestamp.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(
+            f"Parity report {source} has invalid ISO-8601 timestamp for {field_name!r}: {timestamp!r}"
+        ) from exc
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _load_parity_json_strict(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise ValueError(f"Parity report file not found: {path}")
+    try:
+        raw = json.loads(
+            path.read_text(encoding="utf-8"),
+            parse_constant=_reject_json_constant,
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise ValueError(f"Failed to load parity JSON {path}: {exc}") from exc
+    if not isinstance(raw, Mapping):
+        raise ValueError(
+            f"Expected JSON object in parity file {path}, got {type(raw).__name__}"
+        )
+    return dict(raw)
+
+
+def _is_cache_build_summary(doc: Mapping[str, Any]) -> bool:
+    return (
+        ("all_parity_passed" in doc and "binding_fingerprints" in doc)
+        or ("parity_reports" in doc and "feature_parity" not in doc)
+    )
+
+
+def _compute_manifest_shard_hashes(manifest: Mapping[str, Any]) -> dict[str, str]:
+    shards = manifest.get("shards")
+    if not isinstance(shards, list):
+        return {}
+    return {
+        str(int(entry["shard_index"])): str(entry["sha256"])
+        for entry in sorted(shards, key=lambda item: int(item["shard_index"]))
+    }
+
+
+def _resolve_parity_slot(cache_kind: Any, split_role: Any, report_path: Path) -> str:
+    if (cache_kind == "gt_crop_features" and split_role == "fit") or (
+        cache_kind == "gt_crop_features_fit" and split_role in (None, "fit")
+    ):
+        return "fit_gt_features"
+    if (cache_kind == "gt_crop_features" and split_role == "dev") or (
+        cache_kind == "gt_crop_features_dev" and split_role in (None, "dev")
+    ):
+        return "dev_gt_features"
+    if cache_kind == "dev_detector_crop_features" and split_role == "dev":
+        return "dev_detector_features"
+    raise ValueError(
+        f"Parity report {report_path} has unsupported "
+        f"(cache_kind={cache_kind!r}, split_role={split_role!r})"
+    )
+
+
+def _validate_and_expand_cache_build_summary(
+    summary_path: Path,
+    summary_doc: Mapping[str, Any],
+    *,
+    required_slots: set[str],
+    expected_bindings: Mapping[str, Any],
+) -> tuple[list[Path], dict[str, Any]]:
+    """Validate summary metadata AND resolve required underlying parity_*.json files on disk.
+
+    A cache_build_summary.json NEVER substitutes for missing, unreadable, stale, or invalid
+    underlying parity_*.json files.
+    """
+    summary_sha = sha256_file(summary_path)
+    if summary_doc.get("official_test_excluded") is not True:
+        raise ValueError(
+            f"Cache build summary {summary_path} must have official_test_excluded == True"
+        )
+    if summary_doc.get("official_test_evaluated") is not False:
+        raise ValueError(
+            f"Cache build summary {summary_path} must have official_test_evaluated == False"
+        )
+    if summary_doc.get("all_parity_passed") is not True:
+        raise ValueError(
+            f"Cache build summary {summary_path} reports "
+            f"all_parity_passed={summary_doc.get('all_parity_passed')!r}"
+        )
+    for field in ("dataset_fingerprint", "split_fingerprint", "dev_yolo_cache_fingerprint"):
+        if summary_doc.get(field) != expected_bindings[field]:
+            raise ValueError(
+                f"Cache build summary {summary_path} {field} mismatch: "
+                f"{summary_doc.get(field)!r} != {expected_bindings[field]!r}"
+            )
+
+    bfps = summary_doc.get("binding_fingerprints")
+    if not isinstance(bfps, Mapping):
+        raise ValueError(f"Cache build summary {summary_path} missing binding_fingerprints")
+    key_map = {
+        "fit_gt_features": "fit_gt_binding_fingerprint",
+        "dev_yolo_candidates": "dev_yolo_binding_fingerprint",
+        "dev_detector_features": "dev_det_feature_binding_fingerprint",
+        "dev_gt_features": "dev_gt_binding_fingerprint",
+    }
+    for summary_key, bind_key in key_map.items():
+        if summary_key in bfps and expected_bindings.get(bind_key) is not None:
+            if bfps[summary_key] != expected_bindings[bind_key]:
+                raise ValueError(
+                    f"Cache build summary {summary_path} binding_fingerprints[{summary_key!r}] "
+                    f"mismatch: {bfps[summary_key]!r} != {expected_bindings[bind_key]!r}"
+                )
+
+    summary_parity_map = summary_doc.get("parity_reports")
+    if not isinstance(summary_parity_map, Mapping):
+        raise ValueError(
+            f"Cache build summary {summary_path} missing 'parity_reports' mapping; "
+            "cannot resolve underlying parity report files"
+        )
+
+    resolved_underlying: list[Path] = []
+    for slot in sorted(required_slots):
+        entry = summary_parity_map.get(slot)
+        if not isinstance(entry, Mapping):
+            raise ValueError(
+                f"Cache build summary {summary_path} missing required parity_reports entry for {slot!r}"
+            )
+        if entry.get("passed") is not True:
+            raise ValueError(
+                f"Cache build summary {summary_path} reports non-passing parity for {slot!r}: "
+                f"passed={entry.get('passed')!r}"
+            )
+        if isinstance(entry.get("report_file"), str) and entry["report_file"].strip():
+            underlying_path = summary_path.parent / entry["report_file"].strip()
+        elif isinstance(entry.get("path"), str) and entry["path"].strip():
+            raw_ep = Path(entry["path"].strip())
+            underlying_path = raw_ep if raw_ep.is_absolute() else (summary_path.parent / raw_ep)
+        else:
+            underlying_path = summary_path.parent / PARITY_SLOT_FILENAMES[slot]
+
+        if not underlying_path.is_file():
+            raise ValueError(
+                f"Cache build summary {summary_path} points to missing underlying parity report "
+                f"for {slot!r}: {underlying_path} (summary alone cannot bypass underlying parity reports)"
+            )
+        resolved_underlying.append(underlying_path.resolve())
+
+    summary_meta = {
+        "path": str(summary_path.resolve()),
+        "sha256": summary_sha,
+        "kind": "cache_build_summary",
+        "resolved_underlying_reports": [str(p) for p in resolved_underlying],
+    }
+    return resolved_underlying, summary_meta
+
+
+def _verify_underlying_parity_report(
     report_path: Path,
     *,
+    readers_by_slot: Mapping[str, Optional[ShardedFeatureCacheReader]],
+    dev_yolo_reader: ShardedCandidateCacheReader,
     expected_bindings: Mapping[str, Any],
-) -> dict[str, Any]:
-    report = _load_strict_json(report_path)
+) -> tuple[str, dict[str, Any]]:
+    """Strictly verify one underlying parity_*.json report for pass, binding, coverage, and freshness."""
+    report = _load_parity_json_strict(report_path)
+    if _is_cache_build_summary(report):
+        raise ValueError(
+            f"Expected underlying parity report JSON, got summary file: {report_path}"
+        )
     report_sha = sha256_file(report_path)
 
     if report.get("official_test_excluded") is not True:
@@ -249,47 +437,55 @@ def _verify_single_parity_report(
         raise ValueError(
             f"Parity report {report_path} must have official_test_evaluated == False"
         )
-
-    # Support either cache_build_summary.json OR individual verify_online_vs_cached_parity JSON.
-    if "all_parity_passed" in report and "binding_fingerprints" in report:
-        if report.get("all_parity_passed") is not True:
-            raise ValueError(
-                f"Cache build summary {report_path} reports all_parity_passed={report.get('all_parity_passed')!r}"
-            )
-        for field in ("dataset_fingerprint", "split_fingerprint", "dev_yolo_cache_fingerprint"):
-            if report.get(field) != expected_bindings[field]:
-                raise ValueError(
-                    f"Cache build summary {report_path} {field} mismatch: "
-                    f"{report.get(field)!r} != {expected_bindings[field]!r}"
-                )
-        bfps = report.get("binding_fingerprints")
-        if not isinstance(bfps, Mapping):
-            raise ValueError(f"Cache build summary {report_path} missing binding_fingerprints")
-        key_map = {
-            "fit_gt_features": "fit_gt_binding_fingerprint",
-            "dev_yolo_candidates": "dev_yolo_binding_fingerprint",
-            "dev_detector_features": "dev_det_feature_binding_fingerprint",
-            "dev_gt_features": "dev_gt_binding_fingerprint",
-        }
-        for summary_key, bind_key in key_map.items():
-            if summary_key in bfps and expected_bindings.get(bind_key) is not None:
-                if bfps[summary_key] != expected_bindings[bind_key]:
-                    raise ValueError(
-                        f"Cache build summary {report_path} binding_fingerprints[{summary_key!r}] "
-                        f"mismatch: {bfps[summary_key]!r} != {expected_bindings[bind_key]!r}"
-                    )
-        return {
-            "path": str(report_path.resolve()),
-            "sha256": report_sha,
-            "kind": "cache_build_summary",
-            "passed": True,
-        }
-
     if report.get("passed") is not True:
         raise ValueError(
             f"Parity report {report_path} did not pass (passed={report.get('passed')!r})"
         )
 
+    feat_parity = report.get("feature_parity")
+    score_parity = report.get("score_parity")
+    if not isinstance(feat_parity, Mapping) or feat_parity.get("passed") is not True:
+        raise ValueError(
+            f"Parity report {report_path} feature_parity.passed must be True"
+        )
+    if not isinstance(score_parity, Mapping) or score_parity.get("passed") is not True:
+        raise ValueError(
+            f"Parity report {report_path} score_parity.passed must be True"
+        )
+
+    # Validate sampled_images > 0 (and consistency between top-level and sampling dict)
+    sampling = report.get("sampling")
+    top_sampled = report.get("sampled_images")
+    nested_sampled = (
+        sampling.get("sampled_image_count") if isinstance(sampling, Mapping) else None
+    )
+    if top_sampled is not None and nested_sampled is not None and top_sampled != nested_sampled:
+        raise ValueError(
+            f"Parity report {report_path} inconsistent sampled_images ({top_sampled!r}) "
+            f"vs sampling.sampled_image_count ({nested_sampled!r})"
+        )
+    sampled_images = top_sampled if top_sampled is not None else nested_sampled
+    if isinstance(sampled_images, bool) or not isinstance(sampled_images, int) or sampled_images <= 0:
+        raise ValueError(
+            f"Parity report {report_path} must have sampled_images > 0, got {sampled_images!r}"
+        )
+
+    top_crops = report.get("verified_crops")
+    nested_crops = (
+        sampling.get("total_boxes_compared") if isinstance(sampling, Mapping) else None
+    )
+    if top_crops is not None and nested_crops is not None and top_crops != nested_crops:
+        raise ValueError(
+            f"Parity report {report_path} inconsistent verified_crops ({top_crops!r}) "
+            f"vs sampling.total_boxes_compared ({nested_crops!r})"
+        )
+    verified_crops = top_crops if top_crops is not None else nested_crops
+    if isinstance(verified_crops, bool) or not isinstance(verified_crops, int) or verified_crops < 0:
+        raise ValueError(
+            f"Parity report {report_path} has invalid verified_crops: {verified_crops!r}"
+        )
+
+    # Validate shared dataset/split/prompt/encoder bindings
     for field in ("dataset_fingerprint", "split_fingerprint", "task_prompts_fingerprint"):
         if report.get(field) != expected_bindings[field]:
             raise ValueError(
@@ -311,14 +507,88 @@ def _verify_single_parity_report(
                 f"{enc.get(sha_key)!r} != {expected_bindings['encoder_weights_sha256']!r}"
             )
 
-    cache_kind = report.get("cache_kind")
-    split_role = report.get("split_role")
-    if cache_kind == "gt_crop_features" and split_role == "fit":
-        expected_bfp = expected_bindings["fit_gt_binding_fingerprint"]
-    elif cache_kind == "gt_crop_features" and split_role == "dev":
-        expected_bfp = expected_bindings.get("dev_gt_binding_fingerprint")
-    elif cache_kind == "dev_detector_crop_features" and split_role == "dev":
-        expected_bfp = expected_bindings["dev_det_feature_binding_fingerprint"]
+    slot = _resolve_parity_slot(
+        report.get("cache_kind"), report.get("split_role"), report_path
+    )
+    target_reader = readers_by_slot.get(slot)
+    report_dt = _parse_iso_utc(
+        report.get("created_utc"), field_name="created_utc", source=report_path
+    )
+
+    if target_reader is not None:
+        if report.get("binding_fingerprint") != target_reader.binding_fingerprint:
+            raise ValueError(
+                f"Parity report {report_path} binding_fingerprint mismatch for {slot}: "
+                f"{report.get('binding_fingerprint')!r} != {target_reader.binding_fingerprint!r}"
+            )
+        if report.get("storage_dtype") != target_reader.storage_dtype:
+            raise ValueError(
+                f"Parity report {report_path} storage_dtype mismatch for {slot}: "
+                f"{report.get('storage_dtype')!r} != {target_reader.storage_dtype!r}"
+            )
+        cache_has_boxes = int(target_reader.manifest.get("total_boxes", 0)) > 0
+        if cache_has_boxes and verified_crops <= 0:
+            raise ValueError(
+                f"Parity report {report_path} verified_crops must be > 0 for non-empty cache {slot}, "
+                f"got {verified_crops!r}"
+            )
+
+        # Cryptographic freshness anchors vs current cache_manifest.json
+        actual_manifest_sha = sha256_file(target_reader.cache_dir / "cache_manifest.json")
+        reported_manifest_sha = report.get("feature_cache_manifest_sha256")
+        if (
+            not isinstance(reported_manifest_sha, str)
+            or reported_manifest_sha != actual_manifest_sha
+        ):
+            raise ValueError(
+                f"Stale or unbound parity report {report_path} for {slot}: "
+                f"feature_cache_manifest_sha256 mismatch "
+                f"({reported_manifest_sha!r} != {actual_manifest_sha!r})"
+            )
+
+        actual_cache_created = target_reader.manifest.get("created_utc")
+        reported_cache_created = report.get("feature_cache_created_utc")
+        if (
+            not isinstance(reported_cache_created, str)
+            or reported_cache_created != actual_cache_created
+        ):
+            raise ValueError(
+                f"Stale parity report {report_path} for {slot}: "
+                f"feature_cache_created_utc mismatch "
+                f"({reported_cache_created!r} != {actual_cache_created!r})"
+            )
+        cache_dt = _parse_iso_utc(
+            actual_cache_created, field_name="feature_cache_created_utc", source=report_path
+        )
+        if report_dt < cache_dt:
+            raise ValueError(
+                f"Stale parity report {report_path} for {slot}: report created_utc "
+                f"({report.get('created_utc')}) predates cache created_utc ({actual_cache_created})"
+            )
+
+        actual_shard_hashes = _compute_manifest_shard_hashes(target_reader.manifest)
+        actual_shards_fp = _canonical_sha256(actual_shard_hashes)
+        reported_shards_fp = report.get("feature_cache_shards_fingerprint")
+        reported_shard_hashes = report.get("feature_cache_shard_hashes")
+        if reported_shards_fp is None and reported_shard_hashes is None:
+            raise ValueError(
+                f"Stale or incomplete parity report {report_path} for {slot}: "
+                "missing feature_cache_shard_hashes / feature_cache_shards_fingerprint"
+            )
+        if reported_shards_fp is not None and reported_shards_fp != actual_shards_fp:
+            raise ValueError(
+                f"Stale parity report {report_path} for {slot}: "
+                f"feature_cache_shards_fingerprint mismatch "
+                f"({reported_shards_fp!r} != {actual_shards_fp!r})"
+            )
+        if reported_shard_hashes is not None:
+            if not isinstance(reported_shard_hashes, Mapping) or dict(reported_shard_hashes) != actual_shard_hashes:
+                raise ValueError(
+                    f"Stale parity report {report_path} for {slot}: "
+                    "feature_cache_shard_hashes do not match current cache shards"
+                )
+
+    if slot == "dev_detector_features":
         if (
             report.get("candidate_cache_fingerprint")
             != expected_bindings["dev_yolo_cache_fingerprint"]
@@ -328,23 +598,189 @@ def _verify_single_parity_report(
                 f"{report.get('candidate_cache_fingerprint')!r} != "
                 f"{expected_bindings['dev_yolo_cache_fingerprint']!r}"
             )
-    else:
+        if (
+            report.get("detector_weights_sha256")
+            != expected_bindings["detector_weights_sha256"]
+        ):
+            raise ValueError(
+                f"Parity report {report_path} detector_weights_sha256 mismatch: "
+                f"{report.get('detector_weights_sha256')!r} != "
+                f"{expected_bindings['detector_weights_sha256']!r}"
+            )
+        actual_cand_manifest_sha = sha256_file(
+            dev_yolo_reader.cache_dir / "cache_manifest.json"
+        )
+        reported_cand_manifest_sha = report.get("candidate_cache_manifest_sha256")
+        if (
+            not isinstance(reported_cand_manifest_sha, str)
+            or reported_cand_manifest_sha != actual_cand_manifest_sha
+        ):
+            raise ValueError(
+                f"Stale or unbound parity report {report_path} for {slot}: "
+                f"candidate_cache_manifest_sha256 mismatch "
+                f"({reported_cand_manifest_sha!r} != {actual_cand_manifest_sha!r})"
+            )
+        actual_cand_created = dev_yolo_reader.manifest.get("created_utc")
+        reported_cand_created = report.get("candidate_cache_created_utc")
+        if reported_cand_created is not None:
+            if reported_cand_created != actual_cand_created:
+                raise ValueError(
+                    f"Stale parity report {report_path} for {slot}: "
+                    f"candidate_cache_created_utc mismatch "
+                    f"({reported_cand_created!r} != {actual_cand_created!r})"
+                )
+            cand_dt = _parse_iso_utc(
+                actual_cand_created,
+                field_name="candidate_cache_created_utc",
+                source=report_path,
+            )
+            if report_dt < cand_dt:
+                raise ValueError(
+                    f"Stale parity report {report_path} for {slot}: report created_utc "
+                    f"({report.get('created_utc')}) predates candidate cache created_utc "
+                    f"({actual_cand_created})"
+                )
+
+    return slot, {
+        "slot": slot,
+        "path": str(report_path.resolve()),
+        "sha256": report_sha,
+        "kind": f"{report.get('cache_kind')}:{report.get('split_role')}",
+        "binding_fingerprint": report.get("binding_fingerprint"),
+        "storage_dtype": report.get("storage_dtype"),
+        "feature_cache_manifest_sha256": report.get("feature_cache_manifest_sha256"),
+        "sampled_images": sampled_images,
+        "verified_crops": verified_crops,
+        "passed": True,
+    }
+
+
+def _verify_mandatory_parity_reports(
+    parity_report_path: Optional[str | Path | Sequence[str | Path]],
+    *,
+    fit_gt_reader: ShardedFeatureCacheReader,
+    dev_yolo_reader: ShardedCandidateCacheReader,
+    dev_det_reader: ShardedFeatureCacheReader,
+    dev_gt_reader: Optional[ShardedFeatureCacheReader],
+    expected_bindings: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Enforce mandatory, fresh, exact-binding underlying parity reports for all active caches."""
+    if parity_report_path is None:
         raise ValueError(
-            f"Parity report {report_path} has unsupported (cache_kind={cache_kind!r}, split_role={split_role!r})"
+            "Mandatory parity verification failed: parity_report_path is required "
+            "(cannot be None). Provide underlying parity_*.json reports, a cache directory "
+            "containing them, or a cache_build_summary.json whose underlying parity_*.json "
+            "files exist on disk."
         )
 
-    if expected_bfp is not None and report.get("binding_fingerprint") != expected_bfp:
+    if isinstance(parity_report_path, (str, Path)):
+        if isinstance(parity_report_path, str) and not parity_report_path.strip():
+            raise ValueError(
+                "Mandatory parity verification failed: parity_report_path cannot be empty."
+            )
+        raw_paths = [Path(parity_report_path)]
+    elif isinstance(parity_report_path, Sequence) and not isinstance(
+        parity_report_path, (bytes, bytearray)
+    ):
+        raw_paths = []
+        for item in parity_report_path:
+            if item is None or (isinstance(item, str) and not item.strip()):
+                raise ValueError(
+                    "Mandatory parity verification failed: parity_report_path contains empty entry."
+                )
+            raw_paths.append(Path(item))
+    else:
         raise ValueError(
-            f"Parity report {report_path} binding_fingerprint mismatch: "
-            f"{report.get('binding_fingerprint')!r} != {expected_bfp!r}"
+            f"parity_report_path must be a path or sequence of paths, got {type(parity_report_path).__name__}"
+        )
+
+    if not raw_paths:
+        raise ValueError(
+            "Mandatory parity verification failed: parity_report_path is empty."
+        )
+
+    required_slots: set[str] = {"fit_gt_features", "dev_detector_features"}
+    if dev_gt_reader is not None:
+        required_slots.add("dev_gt_features")
+
+    readers_by_slot: dict[str, Optional[ShardedFeatureCacheReader]] = {
+        "fit_gt_features": fit_gt_reader,
+        "dev_detector_features": dev_det_reader,
+        "dev_gt_features": dev_gt_reader,
+    }
+
+    underlying_paths: list[Path] = []
+    seen_underlying: set[Path] = set()
+    summaries_inspected: list[dict[str, Any]] = []
+
+    def _add_underlying(path: Path) -> None:
+        resolved = path.resolve()
+        if resolved not in seen_underlying:
+            seen_underlying.add(resolved)
+            underlying_paths.append(resolved)
+
+    for raw_p in raw_paths:
+        if not raw_p.exists():
+            raise ValueError(f"Parity report path does not exist: {raw_p}")
+        if raw_p.is_dir():
+            for slot in sorted(required_slots):
+                cand_file = raw_p / PARITY_SLOT_FILENAMES[slot]
+                if not cand_file.is_file():
+                    raise ValueError(
+                        f"Parity directory {raw_p} is missing required underlying parity report "
+                        f"for {slot!r}: {cand_file}"
+                    )
+                _add_underlying(cand_file)
+            continue
+        if not raw_p.is_file():
+            raise ValueError(f"Parity report path is neither a file nor directory: {raw_p}")
+
+        doc = _load_parity_json_strict(raw_p)
+        if _is_cache_build_summary(doc):
+            expanded_paths, summary_meta = _validate_and_expand_cache_build_summary(
+                raw_p,
+                doc,
+                required_slots=required_slots,
+                expected_bindings=expected_bindings,
+            )
+            summaries_inspected.append(summary_meta)
+            for ep in expanded_paths:
+                _add_underlying(ep)
+        else:
+            _add_underlying(raw_p)
+
+    if not underlying_paths:
+        raise ValueError(
+            "Mandatory parity verification failed: no underlying parity_*.json files resolved."
+        )
+
+    verified_reports: list[dict[str, Any]] = []
+    covered_slots: set[str] = set()
+    for rp in underlying_paths:
+        slot, entry = _verify_underlying_parity_report(
+            rp,
+            readers_by_slot=readers_by_slot,
+            dev_yolo_reader=dev_yolo_reader,
+            expected_bindings=expected_bindings,
+        )
+        verified_reports.append(entry)
+        covered_slots.add(slot)
+
+    missing_slots = sorted(required_slots - covered_slots)
+    if missing_slots:
+        raise ValueError(
+            f"Incomplete parity report coverage: missing verified underlying parity report(s) "
+            f"for {missing_slots} (required={sorted(required_slots)}, covered={sorted(covered_slots)})"
         )
 
     return {
-        "path": str(report_path.resolve()),
-        "sha256": report_sha,
-        "kind": f"{cache_kind}:{split_role}",
-        "binding_fingerprint": report.get("binding_fingerprint"),
-        "passed": True,
+        "mandatory": True,
+        "verified": True,
+        "required_slots": sorted(required_slots),
+        "covered_slots": sorted(covered_slots),
+        "reports_checked": len(verified_reports),
+        "reports": verified_reports,
+        "summaries_inspected": summaries_inspected,
     }
 
 
@@ -365,10 +801,13 @@ def verify_cache_bindings(
     Enforces exact cross-cache agreement on:
     - dataset_fingerprint, split_fingerprint, task_prompts_fingerprint
     - encoder_model, encoder_pretrained, preprocessing_id, feature_dim, encoder_weights_sha256
+    - consistent storage_dtype across all feature caches (float32 and float16 never mix)
     - detector_model, detector_conf_thresh, detector_weights_sha256, dev_yolo_cache_fingerprint
     - exact fit/dev image ID coverage vs split_data
     - official_test_excluded=True & official_test_evaluated=False
-    - optional parity report(s) passed==True with matching fingerprints
+    - MANDATORY underlying parity report(s): passed==True, fresh (manifest SHA256 + timestamp +
+      shard hashes), exact binding match, sampled_images > 0, covering fit_gt_features,
+      dev_detector_features, and dev_gt_features whenever dev_gt_cache_dir is supplied.
     """
     import torch
 
@@ -477,6 +916,7 @@ def verify_cache_bindings(
     # Cross-verify encoder contract against config AND across all feature caches
     fit_c = fit_gt_reader.binding_contract
     encoder_weights_sha256 = str(fit_c["encoder_weights_sha256"])
+    fit_storage_dtype = str(fit_c["storage_dtype"])
     feature_caches: list[tuple[str, ShardedFeatureCacheReader]] = [
         ("fit_gt_cache", fit_gt_reader),
         ("dev_det_feature_cache", dev_det_reader),
@@ -506,6 +946,12 @@ def verify_cache_bindings(
             raise ValueError(
                 f"{label} encoder_weights_sha256 mismatch vs fit_gt_cache: "
                 f"{c['encoder_weights_sha256']!r} != {encoder_weights_sha256!r}"
+            )
+        if c["storage_dtype"] != fit_storage_dtype:
+            raise ValueError(
+                f"{label} storage_dtype mismatch vs fit_gt_cache: "
+                f"{c['storage_dtype']!r} != {fit_storage_dtype!r} "
+                "(float32 and float16 caches must never share bindings)"
             )
 
     # Cross-verify detector contract between config, dev_yolo_cache, and dev_det_feature_cache
@@ -589,18 +1035,14 @@ def verify_cache_bindings(
         }
     )
 
-    parity_verified_entries: list[dict[str, Any]] = []
-    if parity_report_path is not None:
-        if isinstance(parity_report_path, (str, Path)):
-            report_paths = [Path(parity_report_path)]
-        else:
-            report_paths = [Path(p) for p in parity_report_path]
-        for rp in report_paths:
-            parity_verified_entries.append(
-                _verify_single_parity_report(
-                    rp, expected_bindings=cache_binding_fingerprints
-                )
-            )
+    parity_verification = _verify_mandatory_parity_reports(
+        parity_report_path,
+        fit_gt_reader=fit_gt_reader,
+        dev_yolo_reader=dev_yolo_reader,
+        dev_det_reader=dev_det_reader,
+        dev_gt_reader=dev_gt_reader,
+        expected_bindings=cache_binding_fingerprints,
+    )
 
     referenced_cache_breakdown: dict[str, int] = {
         "fit_gt_cache_bytes": _directory_size_bytes(fit_gt_cache_dir),
@@ -621,11 +1063,7 @@ def verify_cache_bindings(
         "dev_gt_reader": dev_gt_reader,
         "task_prompts": task_prompts,
         "cache_binding_fingerprints": cache_binding_fingerprints,
-        "parity_verification": {
-            "verified": bool(parity_verified_entries),
-            "reports_checked": len(parity_verified_entries),
-            "reports": parity_verified_entries,
-        },
+        "parity_verification": parity_verification,
         "referenced_cache_bytes": referenced_cache_breakdown,
     }
 
@@ -896,7 +1334,7 @@ def load_dev_tasks(
 
 
 # ---------------------------------------------------------------------------
-# 3. Dev Scoring (Detector Boxes, Oracle Ceiling, Optional GT Boxes)
+# 3. Dev Scoring (Detector Boxes, Oracle Diagnostic Reference, Optional GT Boxes)
 # ---------------------------------------------------------------------------
 
 
@@ -1191,6 +1629,7 @@ def _compute_or_load_oracle_dev_eval(
         cocoeval_cls=cocoeval_cls,
         diagnostic_smoke_only=False,
     )
+    oracle_ps = oracle_eval["proposal_and_selection_summary"]
     oracle_eval = to_json_native(
         {
             **oracle_eval,
@@ -1200,6 +1639,17 @@ def _compute_or_load_oracle_dev_eval(
             "official_test_evaluated": False,
             "contains_official_test_results": False,
             "cache_binding_fingerprints": dict(cache_binding_fingerprints),
+            "oracle_ap_interpretation": ORACLE_AP_INTERPRETATION,
+            "selection_ceiling": {
+                "preferred_proposal_image_recall": oracle_ps[
+                    "preferred_proposal_image_recall"
+                ],
+                "oracle_top1_success_positive": oracle_ps["top1_success_positive"],
+                "conditional_selection_accuracy": oracle_ps[
+                    "conditional_selection_accuracy"
+                ],
+                "note": ORACLE_SELECTION_CEILING_NOTE,
+            },
         }
     )
     _atomic_write_json(output_oracle_path, oracle_eval)
@@ -1525,7 +1975,7 @@ def run_baseline_training(
         f"abstain_below=None, official_test_evaluated=False"
     )
 
-    # 1. Load verified split & hard-verify cache binding contracts + optional parity report
+    # 1. Load verified split & hard-verify cache binding contracts + mandatory parity reports
     t_cache_start = time.perf_counter()
     split_data = load_verified_split(split_path)
     bindings_bundle = verify_cache_bindings(
@@ -1898,8 +2348,12 @@ def run_baseline_training(
     # 7. Export required JSON artifacts (strict allow_nan=False)
     oracle_ap50 = float(oracle_eval["macro_ap50"])
     oracle_ap_coco = float(oracle_eval["macro_ap_coco"])
+    oracle_ps_summary = oracle_eval["proposal_and_selection_summary"]
+    best_ps_summary = best_dev_eval["proposal_and_selection_summary"]
     best_ap50 = float(best_dev_eval["macro_ap50"])
     best_ap_coco = float(best_dev_eval["macro_ap_coco"])
+    oracle_top1 = oracle_ps_summary.get("top1_success_positive")
+    best_top1 = best_ps_summary.get("top1_success_positive")
 
     predictions_path = out_dir / "dev_predictions_best.json"
     predictions_doc = to_json_native(
@@ -1944,6 +2398,28 @@ def run_baseline_training(
                 "oracle_macro_ap_coco": oracle_ap_coco,
                 "oracle_minus_model_ap50": oracle_ap50 - best_ap50,
                 "oracle_minus_model_ap_coco": oracle_ap_coco - best_ap_coco,
+                "is_proven_mathematical_ap_upper_bound": False,
+                "oracle_ap_interpretation": ORACLE_AP_INTERPRETATION,
+                "selection_ceiling": {
+                    "preferred_proposal_image_recall": oracle_ps_summary[
+                        "preferred_proposal_image_recall"
+                    ],
+                    "oracle_top1_success_positive": oracle_top1,
+                    "model_top1_success_positive": best_top1,
+                    "selection_ceiling_gap_top1_positive": _safe_delta(
+                        oracle_top1, best_top1
+                    ),
+                    "note": ORACLE_SELECTION_CEILING_NOTE,
+                },
+            },
+            "oracle_diagnostic_reference": {
+                "oracle_macro_ap50": oracle_ap50,
+                "oracle_macro_ap_coco": oracle_ap_coco,
+                "oracle_minus_model_ap50": oracle_ap50 - best_ap50,
+                "oracle_minus_model_ap_coco": oracle_ap_coco - best_ap_coco,
+                "is_proven_mathematical_ap_upper_bound": False,
+                "oracle_ap_interpretation": ORACLE_AP_INTERPRETATION,
+                "selection_ceiling_note": ORACLE_SELECTION_CEILING_NOTE,
             },
         }
     )
@@ -2041,6 +2517,15 @@ def run_baseline_training(
             "oracle_dev_macro_ap50": oracle_ap50,
             "oracle_dev_macro_ap_coco": oracle_ap_coco,
             "oracle_minus_best_ap50": oracle_ap50 - best_ap50,
+            "oracle_ap_interpretation": ORACLE_AP_INTERPRETATION,
+            "selection_ceiling": {
+                "preferred_proposal_image_recall": oracle_ps_summary[
+                    "preferred_proposal_image_recall"
+                ],
+                "oracle_top1_success_positive": oracle_top1,
+                "best_model_top1_success_positive": best_top1,
+                "note": ORACLE_SELECTION_CEILING_NOTE,
+            },
             "per_epoch_dev_macro_ap50": {
                 str(r["epoch"]): float(r["dev_detector"]["macro_ap50"])
                 for r in epoch_records
@@ -2215,6 +2700,11 @@ def _load_and_validate_run_for_comparison(run_dir_or_manifest: str | Path) -> di
     if manifest.get("abstain_below") is not None:
         raise ValueError(
             f"Refusing run with non-null abstain_below ({manifest.get('abstain_below')!r}): {manifest_path}"
+        )
+    parity_meta = manifest.get("parity_verification")
+    if not isinstance(parity_meta, Mapping) or parity_meta.get("verified") is not True:
+        raise ValueError(
+            f"Refusing run without verified parity_verification in manifest: {manifest_path}"
         )
 
     cfg_raw = manifest.get("config")
@@ -2496,6 +2986,7 @@ def compare_baseline_runs(
     oracle_ap50 = float(oracle_eval["macro_ap50"])
     oracle_ap_coco = float(oracle_eval["macro_ap_coco"])
     oracle_ps = oracle_eval["proposal_and_selection_summary"]
+    oracle_top1 = oracle_ps.get("top1_success_positive")
 
     run_summaries: dict[str, dict[str, Any]] = {}
     total_wall_seconds = 0.0
@@ -2538,8 +3029,13 @@ def compare_baseline_runs(
                 "negative_false_selection_rate": ps["negative_false_selection_rate"],
                 "preferred_proposal_image_recall": ps["preferred_proposal_image_recall"],
                 "oracle_preferred_instance_recall": ps["oracle_preferred_instance_recall"],
+                "oracle_reference_diff_ap50": oracle_ap50 - ap50,
+                "oracle_reference_diff_ap_coco": oracle_ap_coco - ap_coco,
                 "oracle_ceiling_gap_ap50": oracle_ap50 - ap50,
                 "oracle_ceiling_gap_ap_coco": oracle_ap_coco - ap_coco,
+                "selection_ceiling_gap_top1_positive": _safe_delta(
+                    oracle_top1, ps["top1_success_positive"]
+                ),
                 "per_task_ap50": per_task_ap50,
             },
             "fit_sample_ledger": {
@@ -2589,16 +3085,42 @@ def compare_baseline_runs(
                             sb["negative_false_selection_rate"],
                             sa["negative_false_selection_rate"],
                         ),
+                        "oracle_reference_diff_ap50": _safe_delta(
+                            sb["oracle_reference_diff_ap50"],
+                            sa["oracle_reference_diff_ap50"],
+                        ),
                         "oracle_ceiling_gap_ap50": _safe_delta(
                             sb["oracle_ceiling_gap_ap50"],
                             sa["oracle_ceiling_gap_ap50"],
                         ),
                         "per_task_ap50": per_task_ap50_deltas,
                     },
+                    "oracle_diagnostic_reference": {
+                        "oracle_macro_ap50": oracle_ap50,
+                        "run_a_oracle_minus_model_ap50": sa["oracle_reference_diff_ap50"],
+                        "run_b_oracle_minus_model_ap50": sb["oracle_reference_diff_ap50"],
+                        "is_proven_mathematical_ap_upper_bound": False,
+                        "oracle_ap_interpretation": ORACLE_AP_INTERPRETATION,
+                        "selection_ceiling": {
+                            "preferred_proposal_image_recall": oracle_ps[
+                                "preferred_proposal_image_recall"
+                            ],
+                            "oracle_top1_success_positive": oracle_top1,
+                            "run_a_gap_top1_positive": sa[
+                                "selection_ceiling_gap_top1_positive"
+                            ],
+                            "run_b_gap_top1_positive": sb[
+                                "selection_ceiling_gap_top1_positive"
+                            ],
+                            "note": ORACLE_SELECTION_CEILING_NOTE,
+                        },
+                    },
                     "oracle_ceiling": {
                         "oracle_macro_ap50": oracle_ap50,
                         "run_a_gap_ap50": sa["oracle_ceiling_gap_ap50"],
                         "run_b_gap_ap50": sb["oracle_ceiling_gap_ap50"],
+                        "is_proven_mathematical_ap_upper_bound": False,
+                        "oracle_ap_interpretation": ORACLE_AP_INTERPRETATION,
                     },
                 }
             )
@@ -2615,6 +3137,28 @@ def compare_baseline_runs(
             "shared_provenance": {k: ref_b[k] for k in shared_keys},
             "unique_dev_images": int(ref["manifest"]["unique_dev_images"]),
             "total_task_image_pairs": int(ref["manifest"]["total_task_image_pairs"]),
+            "oracle_diagnostic_reference": {
+                "macro_ap50": oracle_ap50,
+                "macro_ap_coco": oracle_ap_coco,
+                "is_proven_mathematical_ap_upper_bound": False,
+                "oracle_ap_interpretation": ORACLE_AP_INTERPRETATION,
+                "selection_ceiling": {
+                    "preferred_proposal_image_recall": oracle_ps[
+                        "preferred_proposal_image_recall"
+                    ],
+                    "oracle_top1_success_positive": oracle_top1,
+                    "oracle_preferred_instance_recall": oracle_ps[
+                        "oracle_preferred_instance_recall"
+                    ],
+                    "conditional_selection_accuracy": oracle_ps[
+                        "conditional_selection_accuracy"
+                    ],
+                    "negative_false_selection_rate": oracle_ps[
+                        "negative_false_selection_rate"
+                    ],
+                    "note": ORACLE_SELECTION_CEILING_NOTE,
+                },
+            },
             "oracle_ceiling": {
                 "macro_ap50": oracle_ap50,
                 "macro_ap_coco": oracle_ap_coco,
@@ -2627,9 +3171,13 @@ def compare_baseline_runs(
                 "conditional_selection_accuracy": oracle_ps[
                     "conditional_selection_accuracy"
                 ],
+                "top1_success_positive": oracle_top1,
                 "negative_false_selection_rate": oracle_ps[
                     "negative_false_selection_rate"
                 ],
+                "is_proven_mathematical_ap_upper_bound": False,
+                "oracle_ap_interpretation": ORACLE_AP_INTERPRETATION,
+                "selection_ceiling_note": ORACLE_SELECTION_CEILING_NOTE,
             },
             "run_order": [r["config_name"] for r in loaded_runs],
             "runs": run_summaries,
@@ -2838,14 +3386,15 @@ def _resolve_cli_cache_paths(args: argparse.Namespace) -> dict[str, Any]:
 
     parity_reports: list[str] = list(args.parity_report or [])
     if not parity_reports and cache_root is not None:
-        for fname in (
-            "parity_fit_gt.json",
-            "parity_dev_gt.json",
-            "parity_dev_detector.json",
-        ):
-            p = cache_root / fname
-            if p.is_file():
-                parity_reports.append(str(p))
+        # Auto-resolve underlying parity_*.json files; verify_cache_bindings still hard-fails
+        # if any required underlying file is missing, stale, or invalid.
+        required_fnames = [
+            PARITY_SLOT_FILENAMES["fit_gt_features"],
+            PARITY_SLOT_FILENAMES["dev_detector_features"],
+        ]
+        if dev_gt is not None:
+            required_fnames.append(PARITY_SLOT_FILENAMES["dev_gt_features"])
+        parity_reports = [str(cache_root / fname) for fname in required_fnames]
 
     missing = [
         flag
@@ -2894,7 +3443,11 @@ def _add_shared_train_args(parser: argparse.ArgumentParser) -> None:
         "--parity-report",
         action="append",
         default=[],
-        help="Optional parity report JSON (or cache_build_summary.json) to verify (repeatable)",
+        help=(
+            "Mandatory underlying parity report JSON(s) (or directory / cache_build_summary.json "
+            "whose underlying parity_*.json files exist on disk); auto-resolved from --cache-root "
+            "if omitted (repeatable)"
+        ),
     )
     parser.add_argument("--output", required=True, help="Output directory for checkpoints & artifacts")
     parser.add_argument(

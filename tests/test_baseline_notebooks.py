@@ -13,6 +13,7 @@ from taskbench.baseline_train import (
 from taskbench.bundle import build_portable_bundle
 from taskbench.feature_cache import (
     DEFAULT_PINNED_ULTRALYTICS_VERSION,
+    DEFAULT_STORAGE_DTYPE,
     VERIFIED_DEV_IMAGE_COUNT,
     VERIFIED_FIT_IMAGE_COUNT,
     VERIFIED_YOLOV8N_WEIGHTS_SHA256,
@@ -170,7 +171,62 @@ class BaselineNotebooksTests(unittest.TestCase):
         return raw_text, nb, combined_code
 
     def test_notebook_03_cache_builder_hygiene_and_cli_alignment(self):
-        _, _, combined_code = self._assert_common_hardened_kaggle_rules(NB03_PATH)
+        raw_text, nb, combined_code = self._assert_common_hardened_kaggle_rules(NB03_PATH)
+        markdown_text = "\n".join(
+            "".join(c.get("source", []))
+            for c in nb["cells"]
+            if c.get("cell_type") == "markdown"
+        )
+        full_text = markdown_text + "\n" + combined_code
+
+        # Item 2: first baseline MUST default to float32; float16 is an explicitly labeled
+        # optional precision experiment with separate bindings and NOT numerically identical.
+        self.assertEqual(DEFAULT_STORAGE_DTYPE, "float32")
+        self.assertIn(
+            'STORAGE_DTYPE = os.environ.get("CACHE_STORAGE_DTYPE", "float32").strip()',
+            combined_code,
+        )
+        self.assertNotIn(
+            'os.environ.get("CACHE_STORAGE_DTYPE", "float16")',
+            combined_code,
+        )
+        for precision_token in (
+            "optional precision experiment",
+            "cache_binding_fingerprint",
+            "numerically identical to float32",
+        ):
+            self.assertIn(precision_token, full_text.lower())
+
+        # Item 4: cross-session Kaggle cache movement (export -> attach -> writable restore)
+        # and explicit warning that RESUME=True alone does not restore /kaggle/working.
+        for cross_session_token in (
+            "PRIOR_CACHE_INPUT_DIR",
+            "PRIOR_CACHE_INPUT_PATH",
+            "shutil.copy2",
+            "RESTORABLE_CACHE_SUBDIRS",
+        ):
+            self.assertIn(cross_session_token, combined_code)
+        for doc_token in (
+            "resume=true alone does not restore",
+            "save version",
+            "create/update dataset",
+            "prior_cache_input_dir",
+            "/kaggle/working/baseline_caches",
+            "/kaggle/input",
+        ):
+            self.assertIn(doc_token, full_text.lower())
+
+        # Item 1: mandatory underlying parity report verification & manifest freshness anchors.
+        for parity_token in (
+            "parity_fit_gt.json",
+            "parity_dev_gt.json",
+            "parity_dev_detector.json",
+            "feature_cache_manifest_sha256",
+            "candidate_cache_manifest_sha256",
+            "sampled_images",
+            "Mandatory underlying parity report missing",
+        ):
+            self.assertIn(parity_token, combined_code)
 
         for required in (
             "/kaggle/working/baseline_caches",
@@ -181,9 +237,6 @@ class BaselineNotebooksTests(unittest.TestCase):
             f"EXPECTED_FIT_COUNT = {VERIFIED_FIT_IMAGE_COUNT}",
             f"EXPECTED_DEV_COUNT = {VERIFIED_DEV_IMAGE_COUNT}",
             "cache_build_summary.json",
-            "parity_fit_gt.json",
-            "parity_dev_gt.json",
-            "parity_dev_detector.json",
             "fit_gt_features",
             "dev_gt_features",
             "dev_yolo_candidates",
@@ -217,10 +270,62 @@ class BaselineNotebooksTests(unittest.TestCase):
         )
 
     def test_notebook_04_baseline_training_hygiene_and_cli_alignment(self):
-        _, _, combined_code = self._assert_common_hardened_kaggle_rules(NB04_PATH)
+        _, nb, combined_code = self._assert_common_hardened_kaggle_rules(NB04_PATH)
+        markdown_text = "\n".join(
+            "".join(c.get("source", []))
+            for c in nb["cells"]
+            if c.get("cell_type") == "markdown"
+        )
+        full_text = markdown_text + "\n" + combined_code
 
         for cfg_rel in DEFAULT_BASELINE_CONFIGS:
             self.assertIn(cfg_rel, combined_code)
+
+        # Item 1: mandatory underlying parity report enforcement & explicit --parity-report passing.
+        for parity_token in (
+            "parity_fit_gt.json",
+            "parity_dev_detector.json",
+            "parity_dev_gt.json",
+            "feature_cache_manifest_sha256",
+            "candidate_cache_manifest_sha256",
+            "REQUIRED_PARITY_REPORT_PATHS",
+            '"--parity-report"',
+            "cache_build_summary.json alone",
+            "parity_verification",
+        ):
+            self.assertIn(parity_token, combined_code)
+
+        # Item 2: float32 default & float16 optional experiment wording.
+        for precision_token in (
+            "optional precision experiment",
+            "numerically identical to float32",
+            "float32",
+            "float16",
+        ):
+            self.assertIn(precision_token, full_text.lower())
+
+        # Item 3: max-IoU oracle COCO AP is a diagnostic reference (never a proven AP upper bound),
+        # while preferred_proposal_image_recall / oracle top1_success_positive provides selection ceiling.
+        full_lower = full_text.lower()
+        self.assertIn("diagnostic reference", full_lower)
+        self.assertIn("selection ceiling", full_lower)
+        self.assertIn("conditional_selection_accuracy == 1.0", full_lower)
+        self.assertIn("is_proven_mathematical_ap_upper_bound", combined_code)
+        self.assertIn("oracle_ap_interpretation", combined_code)
+        self.assertIn("selection_ceiling", combined_code)
+        self.assertNotIn("[ORACLE CEILING", combined_code)
+        self.assertNotIn("is a proven ap upper bound", full_lower)
+        self.assertNotIn("proven upper bound on ap", full_lower)
+
+        # Item 4: cross-session Kaggle workflow (read-only CACHE_ROOT + writable PRIOR_TRAIN_OUTPUT_DIR).
+        for cross_session_token in (
+            "PRIOR_TRAIN_OUTPUT_DIR",
+            "PRIOR_TRAIN_OUTPUT_PATH",
+            "shutil.copy2",
+        ):
+            self.assertIn(cross_session_token, combined_code)
+        self.assertIn("resume=true alone does not restore", full_lower)
+        self.assertIn("cache_root", full_lower)
 
         for required in (
             "/kaggle/working/baseline_3epoch",
@@ -244,8 +349,6 @@ class BaselineNotebooksTests(unittest.TestCase):
             "negative_false_selection_rate",
             "threshold_tuning_performed",
             "historical_checkpoints_excluded",
-            "parity_fit_gt.json",
-            "parity_dev_detector.json",
             "storage_usage",
         ):
             self.assertIn(required, combined_code)
@@ -258,7 +361,8 @@ class BaselineNotebooksTests(unittest.TestCase):
         nb_suite_flags = _extract_flags_for_list_var(combined_code, "train_cmd")
         nb_compare_flags = _extract_flags_for_list_var(combined_code, "compare_cmd")
 
-        self.assertGreaterEqual(len(nb_suite_flags), 9)
+        self.assertIn("--parity-report", nb_suite_flags)
+        self.assertGreaterEqual(len(nb_suite_flags), 10)
         self.assertGreaterEqual(len(nb_compare_flags), 3)
         self.assertEqual(
             nb_suite_flags - suite_opts,
@@ -305,6 +409,21 @@ class BaselineNotebooksTests(unittest.TestCase):
             "04_kaggle_train_3epoch_baselines.ipynb",
             "changes_training_population",
             "f59b3d83",
+        ):
+            self.assertIn(token, text)
+
+    def test_decision_log_contains_d17(self):
+        text = DECISION_LOG_PATH.read_text(encoding="utf-8")
+        self.assertIsNotNone(re.search(r"^## D17\.", text, flags=re.MULTILINE))
+        for token in (
+            "feature_cache_manifest_sha256",
+            "cache_build_summary.json",
+            "float32",
+            "float16",
+            "diagnostic reference",
+            "preferred_proposal_image_recall",
+            "PRIOR_CACHE_INPUT_DIR",
+            "PRIOR_TRAIN_OUTPUT_DIR",
         ):
             self.assertIn(token, text)
 

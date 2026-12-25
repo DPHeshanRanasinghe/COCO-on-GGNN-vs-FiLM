@@ -571,18 +571,35 @@ class DetectorBoxAndOracleEvaluationTests(unittest.TestCase):
         # Strict JSON serialization.
         json.dumps(oracle_from_cands, allow_nan=False)
 
-        # Scope & oracle metadata.
+        # Scope & oracle metadata (diagnostic-reference wording, NOT proven AP upper bound).
         self.assertEqual(
             oracle_from_cands["eval_mode"], "detector_boxes_oracle_selection"
         )
         self.assertTrue(oracle_from_cands["diagnostic_smoke_only"])
         self.assertFalse(oracle_from_cands["official_test_evaluated"])
+        rule = oracle_from_cands["oracle_scoring_rule"]
+        self.assertEqual(rule["iou_threshold"], 0.5)
+        self.assertEqual(rule["abstain_below"], 0.5)
         self.assertEqual(
-            oracle_from_cands["oracle_scoring_rule"]["iou_threshold"], 0.5
+            rule["ap_interpretation"],
+            "diagnostic_reference_not_mathematical_ap_upper_bound",
         )
-        self.assertEqual(
-            oracle_from_cands["oracle_scoring_rule"]["abstain_below"], 0.5
+        self.assertFalse(rule["is_proven_mathematical_ap_upper_bound"])
+        self.assertIn("diagnostic reference", rule["ap_diagnostic_note"].lower())
+        self.assertIn(
+            "not a proven mathematical ap upper bound",
+            rule["ap_diagnostic_note"].lower(),
         )
+        self.assertIn("global cross-image score ranking", rule["ap_diagnostic_note"].lower())
+        self.assertIn(
+            "preferred_proposal_image_recall", rule["selection_ceiling_note"]
+        )
+        self.assertIn("top1_success_positive", rule["selection_ceiling_note"])
+        self.assertIn(
+            "conditional_selection_accuracy == 1.0", rule["selection_ceiling_note"]
+        )
+        self.assertIn("top-1 selection ceiling", rule["selection_ceiling_note"].lower())
+        self.assertIn("diagnostic reference", rule["description"].lower())
 
         # Tasks 13 and 14 have ZERO matching candidates -> both hit create_empty_coco_dt (12 loadRes calls).
         self.assertTrue(oracle_from_cands["per_task"][13]["coco"]["empty_predictions"])
@@ -616,7 +633,7 @@ class DetectorBoxAndOracleEvaluationTests(unittest.TestCase):
             model_eval["candidate_and_negative_audit"],
         )
 
-        # Oracle AP@0.50 ceiling strictly dominates the imperfect model here (and >= always).
+        # Max-IoU oracle AP@0.50 diagnostic reference dominates the imperfect model on this fixture.
         self.assertGreaterEqual(
             oracle_from_cands["macro_ap50"], model_eval["macro_ap50"]
         )

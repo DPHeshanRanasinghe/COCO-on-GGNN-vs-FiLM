@@ -532,8 +532,16 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                 self.assertIsNone(manifest["abstain_below"])
                 self.assertTrue(manifest["clean_dev_baseline"])
                 self.assertFalse(manifest["is_historical_checkpoint"])
+                self.assertTrue(manifest["parity_verification"]["mandatory"])
                 self.assertTrue(manifest["parity_verification"]["verified"])
-                self.assertEqual(manifest["parity_verification"]["reports_checked"], 4)
+                self.assertEqual(manifest["parity_verification"]["reports_checked"], 3)
+                self.assertEqual(
+                    manifest["parity_verification"]["covered_slots"],
+                    ["dev_detector_features", "dev_gt_features", "fit_gt_features"],
+                )
+                self.assertEqual(
+                    len(manifest["parity_verification"]["summaries_inspected"]), 1
+                )
 
                 # Fit sample ledger negative-pair retention check
                 ledger = manifest["fit_sample_ledger"]
@@ -607,6 +615,35 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                     ],
                     0.0,
                 )
+                self.assertIn(
+                    "diagnostic reference",
+                    oracle_eval["oracle_ap_interpretation"].lower(),
+                )
+                self.assertIn(
+                    "not a proven mathematical ap upper bound",
+                    oracle_eval["oracle_ap_interpretation"].lower(),
+                )
+                self.assertIn(
+                    "preferred_proposal_image_recall",
+                    oracle_eval["selection_ceiling"]["note"],
+                )
+                self.assertIn(
+                    "top-1 selection ceiling",
+                    oracle_eval["selection_ceiling"]["note"].lower(),
+                )
+                self.assertFalse(
+                    dev_eval["oracle_diagnostic_reference"][
+                        "is_proven_mathematical_ap_upper_bound"
+                    ]
+                )
+                self.assertIn(
+                    "diagnostic reference",
+                    dev_eval["oracle_comparison"]["oracle_ap_interpretation"].lower(),
+                )
+                self.assertIn(
+                    "diagnostic reference",
+                    manifest["selection_summary"]["oracle_ap_interpretation"].lower(),
+                )
                 self.assertEqual(dev_gt_eval["eval_mode"], "gt_boxes")
 
                 # Timing & storage breakdowns
@@ -630,11 +667,32 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                     + storage["manifest_bytes"],
                 )
 
-            # Verify controlled comparison report (Req 7)
+            # Verify controlled comparison report (Req 7) & diagnostic-reference oracle wording
             comp = _load_strict_json(out_dir / "baseline_comparison.json")
             self.assertFalse(comp["official_test_evaluated"])
             self.assertFalse(comp["threshold_tuning_performed"])
             self.assertTrue(comp["historical_checkpoints_excluded"])
+            self.assertFalse(
+                comp["oracle_diagnostic_reference"][
+                    "is_proven_mathematical_ap_upper_bound"
+                ]
+            )
+            self.assertIn(
+                "diagnostic reference",
+                comp["oracle_diagnostic_reference"]["oracle_ap_interpretation"].lower(),
+            )
+            self.assertIn(
+                "not a proven mathematical ap upper bound",
+                comp["oracle_diagnostic_reference"]["oracle_ap_interpretation"].lower(),
+            )
+            self.assertIn(
+                "preferred_proposal_image_recall",
+                comp["oracle_diagnostic_reference"]["selection_ceiling"]["note"],
+            )
+            self.assertIn(
+                "top1_success_positive",
+                comp["oracle_diagnostic_reference"]["selection_ceiling"]["note"],
+            )
             self.assertEqual(len(comp["pairwise_comparisons"]), 6)
 
             by_pair = {p["pair_id"]: p for p in comp["pairwise_comparisons"]}
@@ -717,6 +775,15 @@ class TestBaselineTrainPipeline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             uninterrupted_dir = Path(tmp) / "uninterrupted"
             resumed_dir = Path(tmp) / "resumed"
+            all_3_parity = [
+                self.fixture["parity_fit_gt"],
+                self.fixture["parity_dev_gt"],
+                self.fixture["parity_dev_det"],
+            ]
+            core_2_parity = [
+                self.fixture["parity_fit_gt"],
+                self.fixture["parity_dev_det"],
+            ]
 
             m_full = run_baseline_training(
                 config=cfg,
@@ -726,6 +793,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                 dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                 dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
                 dev_gt_cache_dir=self.fixture["dev_gt_cache_dir"],
+                parity_report_path=all_3_parity,
                 output_dir=uninterrupted_dir,
                 epochs=3,
                 resume=False,
@@ -744,6 +812,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                 dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                 dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
                 dev_gt_cache_dir=self.fixture["dev_gt_cache_dir"],
+                parity_report_path=self.fixture["cache_root"],
                 output_dir=resumed_dir,
                 epochs=1,
                 resume=False,
@@ -754,7 +823,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
             )
             self.assertEqual(m_ep1["resume_info"]["resumed_from_epoch"], 0)
 
-            # Phase 2: resume from epoch 1 -> finish epoch 2 & 3
+            # Phase 2: resume from epoch 1 -> finish epoch 2 & 3 (using cache_build_summary.json)
             m_resumed = run_baseline_training(
                 config=cfg,
                 annotations_dir=self.fixture["annotations_dir"],
@@ -763,6 +832,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                 dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                 dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
                 dev_gt_cache_dir=self.fixture["dev_gt_cache_dir"],
+                parity_report_path=self.fixture["cache_build_summary"],
                 output_dir=resumed_dir,
                 epochs=3,
                 resume=True,
@@ -807,7 +877,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                 m_resumed["selection_summary"]["best_dev_macro_ap50"],
             )
 
-            # Phase 3: idempotent re-run when all 3 epochs already exist
+            # Phase 3: idempotent re-run when all 3 epochs already exist (dev_gt omitted -> 2 reports suffice)
             m_idem = run_baseline_training(
                 config=cfg,
                 annotations_dir=self.fixture["annotations_dir"],
@@ -815,6 +885,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                 fit_gt_cache_dir=self.fixture["fit_gt_cache_dir"],
                 dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                 dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
+                parity_report_path=core_2_parity,
                 output_dir=resumed_dir,
                 epochs=3,
                 resume=True,
@@ -835,6 +906,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                     fit_gt_cache_dir=self.fixture["fit_gt_cache_dir"],
                     dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                     dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
+                    parity_report_path=core_2_parity,
                     output_dir=resumed_dir,
                     epochs=3,
                     resume=True,
@@ -858,6 +930,10 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                 fit_gt_cache_dir=self.fixture["fit_gt_cache_dir"],
                 dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                 dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
+                parity_report_path=[
+                    self.fixture["parity_fit_gt"],
+                    self.fixture["parity_dev_det"],
+                ],
                 output_dir=out_dir,
                 epochs=3,
                 resume=False,
@@ -890,6 +966,10 @@ class TestBaselineTrainPipeline(unittest.TestCase):
 
     def test_cache_binding_and_parity_mismatch_rejections(self):
         cfg = load_config(REPO_ROOT / "configs" / "legacy_s1_film.json")
+        core_2_parity = [
+            self.fixture["parity_fit_gt"],
+            self.fixture["parity_dev_det"],
+        ]
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -907,7 +987,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                     fit_gt_cache_dir=self.fixture["fit_gt_cache_dir"],
                     dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                     dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
-                    parity_report_path=bad_parity_path,
+                    parity_report_path=[bad_parity_path, self.fixture["parity_dev_det"]],
                     output_dir=tmp_path / "out_bad_parity",
                     epochs=1,
                     device="cpu",
@@ -933,6 +1013,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                     fit_gt_cache_dir=self.fixture["fit_gt_cache_dir"],
                     dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                     dev_det_feature_cache_dir=tampered_det_cache,
+                    parity_report_path=core_2_parity,
                     output_dir=tmp_path / "out_tampered_enc",
                     epochs=1,
                     device="cpu",
@@ -958,6 +1039,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                     fit_gt_cache_dir=tampered_fit_cache,
                     dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                     dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
+                    parity_report_path=core_2_parity,
                     output_dir=tmp_path / "out_tampered_split",
                     epochs=1,
                     device="cpu",
@@ -974,6 +1056,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                 fit_gt_cache_dir=self.fixture["fit_gt_cache_dir"],
                 dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                 dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
+                parity_report_path=core_2_parity,
                 output_dir=run_dir,
                 epochs=1,
                 resume=False,
@@ -990,6 +1073,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                     fit_gt_cache_dir=self.fixture["fit_gt_cache_dir"],
                     dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                     dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
+                    parity_report_path=core_2_parity,
                     output_dir=run_dir,
                     epochs=3,
                     resume=True,
@@ -998,11 +1082,291 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                     cocoeval_cls=_FakeCOCOeval,
                 )
 
+    def test_mandatory_parity_gate_all_rejection_cases(self):
+        """Regression suite covering every mandatory production parity rejection mode (Item 1)."""
+        from taskbench.baseline_train import verify_cache_bindings
+        from taskbench.feature_cache import load_verified_split
+
+        cfg = load_config(REPO_ROOT / "configs" / "legacy_s1_film.json")
+        split_data = load_verified_split(self.fixture["split_path"])
+
+        def _verify(
+            *,
+            parity_report_path,
+            fit_gt_cache_dir=None,
+            dev_yolo_cache_dir=None,
+            dev_det_feature_cache_dir=None,
+            dev_gt_cache_dir=None,
+        ):
+            return verify_cache_bindings(
+                config=cfg,
+                split_data=split_data,
+                fit_gt_cache_dir=fit_gt_cache_dir or self.fixture["fit_gt_cache_dir"],
+                dev_yolo_cache_dir=dev_yolo_cache_dir or self.fixture["dev_yolo_cache_dir"],
+                dev_det_feature_cache_dir=(
+                    dev_det_feature_cache_dir
+                    or self.fixture["dev_det_feature_cache_dir"]
+                ),
+                dev_gt_cache_dir=dev_gt_cache_dir,
+                parity_report_path=parity_report_path,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+
+            # 1. parity_report_path=None / empty / missing file
+            for bad_input in (None, "", [], [tmp_path / "nonexistent_parity.json"]):
+                with self.assertRaises(ValueError, msg=f"Should reject {bad_input!r}"):
+                    _verify(parity_report_path=bad_input)
+
+            # run_baseline_training & run_baseline_suite also refuse parity_report_path=None
+            with self.assertRaises(ValueError):
+                run_baseline_training(
+                    config=cfg,
+                    annotations_dir=self.fixture["annotations_dir"],
+                    split_path=self.fixture["split_path"],
+                    fit_gt_cache_dir=self.fixture["fit_gt_cache_dir"],
+                    dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
+                    dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
+                    parity_report_path=None,
+                    output_dir=tmp_path / "out_none",
+                    epochs=1,
+                    device="cpu",
+                    coco_cls=_FakeCOCO,
+                    cocoeval_cls=_FakeCOCOeval,
+                )
+
+            # 2. Summary-only with missing underlying parity_*.json file (cannot bypass!)
+            summary_only_dir = tmp_path / "summary_only"
+            summary_only_dir.mkdir()
+            shutil.copy2(
+                self.fixture["cache_build_summary"],
+                summary_only_dir / "cache_build_summary.json",
+            )
+            with self.assertRaises(ValueError):
+                _verify(parity_report_path=summary_only_dir / "cache_build_summary.json")
+
+            # Summary with only 1 of 2 underlying files present still fails
+            shutil.copy2(
+                self.fixture["parity_fit_gt"],
+                summary_only_dir / "parity_fit_gt.json",
+            )
+            with self.assertRaises(ValueError):
+                _verify(parity_report_path=summary_only_dir / "cache_build_summary.json")
+
+            # Summary with fit_gt + dev_det present passes when dev_gt_cache_dir is None,
+            # but FAILS when dev_gt_cache_dir IS supplied without parity_dev_gt.json!
+            shutil.copy2(
+                self.fixture["parity_dev_det"],
+                summary_only_dir / "parity_dev_detector.json",
+            )
+            ok_2 = _verify(
+                parity_report_path=summary_only_dir / "cache_build_summary.json",
+                dev_gt_cache_dir=None,
+            )
+            self.assertTrue(ok_2["parity_verification"]["verified"])
+            with self.assertRaises(ValueError):
+                _verify(
+                    parity_report_path=summary_only_dir / "cache_build_summary.json",
+                    dev_gt_cache_dir=self.fixture["dev_gt_cache_dir"],
+                )
+
+            # Directory input missing parity_dev_gt.json fails when dev_gt_cache_dir is supplied
+            with self.assertRaises(ValueError):
+                _verify(
+                    parity_report_path=summary_only_dir,
+                    dev_gt_cache_dir=self.fixture["dev_gt_cache_dir"],
+                )
+
+            # 3. Incomplete coverage: missing fit_gt, missing dev_det, or missing dev_gt when dev_gt_cache_dir set
+            with self.assertRaises(ValueError):
+                _verify(parity_report_path=[self.fixture["parity_dev_det"]])
+            with self.assertRaises(ValueError):
+                _verify(parity_report_path=[self.fixture["parity_fit_gt"]])
+            with self.assertRaises(ValueError):
+                _verify(
+                    parity_report_path=[
+                        self.fixture["parity_fit_gt"],
+                        self.fixture["parity_dev_det"],
+                    ],
+                    dev_gt_cache_dir=self.fixture["dev_gt_cache_dir"],
+                )
+
+            # 4. Failed report mutations (passed=False, feature_parity.passed=False, score_parity.passed=False)
+            for label, mutator in (
+                ("passed_false", lambda d: d.__setitem__("passed", False)),
+                (
+                    "feat_passed_false",
+                    lambda d: d["feature_parity"].__setitem__("passed", False),
+                ),
+                (
+                    "score_passed_false",
+                    lambda d: d["score_parity"].__setitem__("passed", False),
+                ),
+            ):
+                doc = _load_strict_json(self.fixture["parity_fit_gt"])
+                mutator(doc)
+                p = tmp_path / f"fail_{label}.json"
+                p.write_text(json.dumps(doc), encoding="utf-8")
+                with self.assertRaises(ValueError, msg=label):
+                    _verify(parity_report_path=[p, self.fixture["parity_dev_det"]])
+
+            # 5. sampled_images <= 0 and verified_crops <= 0
+            zero_sampled = _load_strict_json(self.fixture["parity_fit_gt"])
+            zero_sampled["sampled_images"] = 0
+            zero_sampled["sampling"]["sampled_images"] = 0
+            zero_sampled["sampling"]["sampled_image_count"] = 0
+            p_zero_s = tmp_path / "zero_sampled.json"
+            p_zero_s.write_text(json.dumps(zero_sampled), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _verify(parity_report_path=[p_zero_s, self.fixture["parity_dev_det"]])
+
+            zero_crops = _load_strict_json(self.fixture["parity_fit_gt"])
+            zero_crops["verified_crops"] = 0
+            zero_crops["sampling"]["verified_crops"] = 0
+            zero_crops["sampling"]["total_boxes_compared"] = 0
+            p_zero_c = tmp_path / "zero_crops.json"
+            p_zero_c.write_text(json.dumps(zero_crops), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _verify(parity_report_path=[p_zero_c, self.fixture["parity_dev_det"]])
+
+            # 6. Stale parity reports:
+            # 6a. Cache manifest changed on disk after parity report (manifest SHA256 mismatch)
+            rebuilt_fit = tmp_path / "rebuilt_fit_gt"
+            shutil.copytree(self.fixture["fit_gt_cache_dir"], rebuilt_fit)
+            mpath = rebuilt_fit / "cache_manifest.json"
+            mpath.write_text(mpath.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _verify(
+                    fit_gt_cache_dir=rebuilt_fit,
+                    parity_report_path=[
+                        self.fixture["parity_fit_gt"],
+                        self.fixture["parity_dev_det"],
+                    ],
+                )
+
+            # 6b. Missing feature_cache_manifest_sha256 in parity report
+            no_msha = _load_strict_json(self.fixture["parity_fit_gt"])
+            del no_msha["feature_cache_manifest_sha256"]
+            p_no_msha = tmp_path / "no_manifest_sha.json"
+            p_no_msha.write_text(json.dumps(no_msha), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _verify(parity_report_path=[p_no_msha, self.fixture["parity_dev_det"]])
+
+            # 6c. Candidate cache manifest changed on disk -> dev_detector parity report is stale
+            rebuilt_yolo = tmp_path / "rebuilt_dev_yolo"
+            shutil.copytree(self.fixture["dev_yolo_cache_dir"], rebuilt_yolo)
+            ympath = rebuilt_yolo / "cache_manifest.json"
+            ympath.write_text(ympath.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _verify(
+                    dev_yolo_cache_dir=rebuilt_yolo,
+                    parity_report_path=[
+                        self.fixture["parity_fit_gt"],
+                        self.fixture["parity_dev_det"],
+                    ],
+                )
+
+            # 6d. Parity report created_utc predates cache created_utc
+            predated = _load_strict_json(self.fixture["parity_fit_gt"])
+            predated["created_utc"] = "2000-01-01T00:00:00+00:00"
+            p_predated = tmp_path / "predated.json"
+            p_predated.write_text(json.dumps(predated), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _verify(parity_report_path=[p_predated, self.fixture["parity_dev_det"]])
+
+            # 6e. Shard fingerprint mismatch
+            bad_shards = _load_strict_json(self.fixture["parity_fit_gt"])
+            bad_shards["feature_cache_shards_fingerprint"] = "0" * 64
+            p_bad_shards = tmp_path / "bad_shards.json"
+            p_bad_shards.write_text(json.dumps(bad_shards), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _verify(parity_report_path=[p_bad_shards, self.fixture["parity_dev_det"]])
+
+            # 7. Wrong bindings (binding_fingerprint, cache_kind, dataset_fp, split_fp,
+            #    encoder_weights_sha256, storage_dtype, candidate_cache_fp, detector_weights_sha256)
+            fit_binding_mutations = [
+                ("binding_fingerprint", lambda d: d.__setitem__("binding_fingerprint", "0" * 64)),
+                ("cache_kind", lambda d: d.__setitem__("cache_kind", "wrong_kind")),
+                ("dataset_fingerprint", lambda d: d.__setitem__("dataset_fingerprint", "0" * 64)),
+                ("split_fingerprint", lambda d: d.__setitem__("split_fingerprint", "0" * 64)),
+                (
+                    "encoder_weights_sha256",
+                    lambda d: d["encoder"].__setitem__("weights_sha256_before", "0" * 64),
+                ),
+                ("storage_dtype_fp16", lambda d: d.__setitem__("storage_dtype", "float16")),
+            ]
+            for label, mutator in fit_binding_mutations:
+                doc = _load_strict_json(self.fixture["parity_fit_gt"])
+                mutator(doc)
+                p = tmp_path / f"fit_bad_{label}.json"
+                p.write_text(json.dumps(doc), encoding="utf-8")
+                with self.assertRaises(ValueError, msg=f"fit mutation {label} must fail"):
+                    _verify(parity_report_path=[p, self.fixture["parity_dev_det"]])
+
+            det_binding_mutations = [
+                (
+                    "candidate_cache_fingerprint",
+                    lambda d: d.__setitem__("candidate_cache_fingerprint", "0" * 64),
+                ),
+                (
+                    "detector_weights_sha256",
+                    lambda d: d.__setitem__("detector_weights_sha256", "0" * 64),
+                ),
+                (
+                    "candidate_cache_manifest_sha256",
+                    lambda d: d.__setitem__("candidate_cache_manifest_sha256", "0" * 64),
+                ),
+            ]
+            for label, mutator in det_binding_mutations:
+                doc = _load_strict_json(self.fixture["parity_dev_det"])
+                mutator(doc)
+                p = tmp_path / f"det_bad_{label}.json"
+                p.write_text(json.dumps(doc), encoding="utf-8")
+                with self.assertRaises(ValueError, msg=f"det mutation {label} must fail"):
+                    _verify(parity_report_path=[self.fixture["parity_fit_gt"], p])
+
+            # 8. CLI --cache-root auto-resolves underlying parity files AND hard-fails if one is missing
+            partial_cache_root = tmp_path / "partial_cache_root"
+            shutil.copytree(self.fixture["cache_root"], partial_cache_root)
+            (partial_cache_root / "parity_dev_gt.json").unlink()
+            parser = build_arg_parser()
+            cli_args = parser.parse_args(
+                [
+                    "train",
+                    "--config",
+                    str(REPO_ROOT / "configs" / "legacy_s1_film.json"),
+                    "--annotations",
+                    str(self.fixture["annotations_dir"]),
+                    "--split",
+                    str(self.fixture["split_path"]),
+                    "--cache-root",
+                    str(partial_cache_root),
+                    "--output",
+                    str(tmp_path / "cli_fail_out"),
+                ]
+            )
+            resolved_cli = _resolve_cli_cache_paths(cli_args)
+            with self.assertRaises(ValueError):
+                verify_cache_bindings(
+                    config=cfg,
+                    split_data=split_data,
+                    fit_gt_cache_dir=resolved_cli["fit_gt_cache_dir"],
+                    dev_yolo_cache_dir=resolved_cli["dev_yolo_cache_dir"],
+                    dev_det_feature_cache_dir=resolved_cli["dev_det_feature_cache_dir"],
+                    dev_gt_cache_dir=resolved_cli["dev_gt_cache_dir"],
+                    parity_report_path=resolved_cli["parity_report_path"],
+                )
+
     def test_compare_refuses_historical_and_mismatched_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             run_a = tmp_path / "legacy_s1_film"
             run_b = tmp_path / "legacy_s1_ggnn"
+            core_2_parity = [
+                self.fixture["parity_fit_gt"],
+                self.fixture["parity_dev_det"],
+            ]
 
             run_baseline_training(
                 config=REPO_ROOT / "configs" / "legacy_s1_film.json",
@@ -1011,6 +1375,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                 fit_gt_cache_dir=self.fixture["fit_gt_cache_dir"],
                 dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                 dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
+                parity_report_path=core_2_parity,
                 output_dir=run_a,
                 epochs=1,
                 resume=False,
@@ -1025,6 +1390,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                 fit_gt_cache_dir=self.fixture["fit_gt_cache_dir"],
                 dev_yolo_cache_dir=self.fixture["dev_yolo_cache_dir"],
                 dev_det_feature_cache_dir=self.fixture["dev_det_feature_cache_dir"],
+                parity_report_path=core_2_parity,
                 output_dir=run_b,
                 epochs=1,
                 resume=False,
