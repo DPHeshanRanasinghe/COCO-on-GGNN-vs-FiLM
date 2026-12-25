@@ -1,0 +1,121 @@
+{
+  "audit_date": "2026-12-25",
+  "status": "historical_reported",
+  "source_commit": "8879d26de62e8abbc4e92889c92b5b2fcc0fd80d",
+  "source_branch": "main",
+  "artifact_linkage": "Checkpoint-to-prediction-to-metric provenance remains unverified. Binary weights were directly inspected locally on Windows checkout of main (8879d26), but the committed main notebooks (FiLM/Notebook.ipynb, GGNN/Notebook.ipynb) invoked external Kaggle script paths and no prediction JSON, detector manifest, or training run metadata links the saved checkpoints to results_film.json or results_v2.json.",
+  "artifacts": [
+    {
+      "path": "FiLM/Outputs/film_epoch1.pth",
+      "sha256": "c5daf84e1582dd93cfb837a75e114123e24517325189907f690295d76efd2c42",
+      "git_blob_sha1": "87e78592a8830e82e9a15100ded4ab4178772096",
+      "size_bytes": 2766601,
+      "inspection": {
+        "format": "raw_state_dict",
+        "container_type": "collections.OrderedDict",
+        "tensor_count": 14,
+        "dtypes": ["torch.float32"],
+        "parameter_count": 690177,
+        "embedded_metadata": false,
+        "zip_archive_prefix": "film_epoch1"
+      }
+    },
+    {
+      "path": "FiLM/Outputs/film_epoch2.pth",
+      "sha256": "d2e4c7bafa4685fb21f7337222c3bda397e023f81a1aafdeadc4dbe85655767d",
+      "git_blob_sha1": "68103e804adf854aa27ecb7175a6b7bdcb7eca09",
+      "size_bytes": 2766601,
+      "inspection": {
+        "format": "raw_state_dict",
+        "container_type": "collections.OrderedDict",
+        "tensor_count": 14,
+        "dtypes": ["torch.float32"],
+        "parameter_count": 690177,
+        "embedded_metadata": false,
+        "zip_archive_prefix": "film_epoch2"
+      }
+    },
+    {
+      "path": "FiLM/Outputs/film_epoch3.pth",
+      "sha256": "2130e31a09ae1a4c921ad4073c4d359388f1d1c697431647dd6d6b81662652aa",
+      "git_blob_sha1": "c92e2ccbd6a8007fb7e0e6cdd46abe73b790961e",
+      "size_bytes": 2766601,
+      "inspection": {
+        "format": "raw_state_dict",
+        "container_type": "collections.OrderedDict",
+        "tensor_count": 14,
+        "dtypes": ["torch.float32"],
+        "parameter_count": 690177,
+        "embedded_metadata": false,
+        "zip_archive_prefix": "film_epoch3",
+        "bitwise_tensor_equal_to": "FiLM/Outputs/film_final.pth"
+      }
+    },
+    {
+      "path": "FiLM/Outputs/film_final.pth",
+      "sha256": "b865145f9bef410b85ae311fdf7ad416d1f0d7491aa38b04e7eac08b4ba24519",
+      "git_blob_sha1": "5061514fddab8f39a3d6e4201a75f08d0c38a874",
+      "size_bytes": 2766581,
+      "inspection": {
+        "format": "raw_state_dict",
+        "container_type": "collections.OrderedDict",
+        "tensor_count": 14,
+        "dtypes": ["torch.float32"],
+        "parameter_count": 690177,
+        "embedded_metadata": false,
+        "zip_archive_prefix": "film_final",
+        "bitwise_tensor_equal_to": "FiLM/Outputs/film_epoch3.pth"
+      }
+    },
+    {
+      "path": "FiLM/Outputs/results_film.json",
+      "sha256": "90ca5fec5d1322eb45463ed61fb4a3375627ba2c689b5d89c6ecaad11185752e",
+      "git_blob_sha1": "ffc49df412c09bedcfdd6235c0f56cc258375573",
+      "size_bytes": 476
+    },
+    {
+      "path": "GGNN/Outputs/results_v2.json",
+      "sha256": "0ea5e42580a8956362b7db5a18c531545a84de4d1955d67b10d66c454e1f9458",
+      "git_blob_sha1": "2f1409ee03ac6a177756241238099433ac9db75e",
+      "size_bytes": 478
+    }
+  ],
+  "binary_checkpoint_inspection": {
+    "verified_locally": true,
+    "checkpoint_count": 4,
+    "container_type": "collections.OrderedDict",
+    "tensor_count": 14,
+    "dtype": "torch.float32",
+    "parameter_count": 690177,
+    "embedded_metadata": false,
+    "film_epoch3_equals_film_final_all_tensors": true,
+    "size_difference_explanation": "film_epoch3.pth (2,766,601 B) and film_final.pth (2,766,581 B) are bitwise identical across all 14 tensors (torch.equal == True for every key); the 20-byte difference is solely due to the PyTorch zip archive internal prefix length ('film_epoch3/' vs 'film_final/').",
+    "state_dict_schema": [
+      {"key": "film_gen.gamma_net.0.weight", "shape": [256, 512], "dtype": "torch.float32"},
+      {"key": "film_gen.gamma_net.0.bias", "shape": [256], "dtype": "torch.float32"},
+      {"key": "film_gen.gamma_net.2.weight", "shape": [512, 256], "dtype": "torch.float32"},
+      {"key": "film_gen.gamma_net.2.bias", "shape": [512], "dtype": "torch.float32"},
+      {"key": "film_gen.beta_net.0.weight", "shape": [256, 512], "dtype": "torch.float32"},
+      {"key": "film_gen.beta_net.0.bias", "shape": [256], "dtype": "torch.float32"},
+      {"key": "film_gen.beta_net.2.weight", "shape": [512, 256], "dtype": "torch.float32"},
+      {"key": "film_gen.beta_net.2.bias", "shape": [512], "dtype": "torch.float32"},
+      {"key": "scorer.0.weight", "shape": [256, 512], "dtype": "torch.float32"},
+      {"key": "scorer.0.bias", "shape": [256], "dtype": "torch.float32"},
+      {"key": "scorer.2.weight", "shape": [128, 256], "dtype": "torch.float32"},
+      {"key": "scorer.2.bias", "shape": [128], "dtype": "torch.float32"},
+      {"key": "scorer.4.weight", "shape": [1, 128], "dtype": "torch.float32"},
+      {"key": "scorer.4.bias", "shape": [1], "dtype": "torch.float32"}
+    ]
+  },
+  "feature_branch_inheritance": "All listed FiLM output blobs also present unchanged at feat/mobileclip2-s0 24721e6cea37e63f75666cb5dabd7398e00e2b94 (which deleted the GGNN/ directory entirely).",
+  "metrics": {
+    "ggnn_macro_ap50": 0.26795287138475377,
+    "film_macro_ap50": 0.3015387063003674,
+    "difference_film_minus_ggnn": 0.03358583491561363,
+    "task_count": 14,
+    "film_task_wins": 13,
+    "ggnn_task_wins": 1,
+    "ggnn_winning_tasks": [2]
+  },
+  "new_measured_results": []
+}

@@ -1,0 +1,119 @@
+{
+  "release": "cvpr2019",
+  "commit": "00d48feea999f109901fa74e5d4554f2fce9455a",
+  "source": "https://github.com/coco-tasks/dataset/tree/cvpr2019",
+  "files": {
+    "task_1_train.json": {
+      "sha256": "f78d6f910acfbb2377bfb1011c06912ff32e7e449ec57e4854c3818700633aa2",
+      "size": 23347036
+    },
+    "task_1_test.json": {
+      "sha256": "5ca0b89f6f1d016396cde8ad2bf2590838d4d5e6c8a0dadfd9f140e3fdbe9d3d",
+      "size": 5817885
+    },
+    "task_2_train.json": {
+      "sha256": "354f27a9d2c89a0e578870e27c6b59ec5f7e5b055640b7227243e1a896041c83",
+      "size": 23904598
+    },
+    "task_2_test.json": {
+      "sha256": "b4c3bc0b6f2d4f65305f8e36991df76bebd09f838e94b5260122986df650d465",
+      "size": 5962466
+    },
+    "task_3_train.json": {
+      "sha256": "fccd8f7efe578d882dfd602456f12dfb38c962b4ee739f064968c3714a81ffb2",
+      "size": 15820097
+    },
+    "task_3_test.json": {
+      "sha256": "8ae4c88f822677178cbda156d1ac6f51f608a1d8e4bfc68cbe64e5f724f3801d",
+      "size": 3982444
+    },
+    "task_4_train.json": {
+      "sha256": "8ed39b11df5aaf081b28e966587c37fb79e23d4c45d3196fc1f3c53a4fd88b0a",
+      "size": 19190238
+    },
+    "task_4_test.json": {
+      "sha256": "3b05da9904e8c3999031028fda8fbf216925d679836d3d5ada99d089af4b151d",
+      "size": 4997351
+    },
+    "task_5_train.json": {
+      "sha256": "d058e6e3fa66b922f5a62bdebd8132423f461b1db9919e27cab57d45c9f4fae0",
+      "size": 17861125
+    },
+    "task_5_test.json": {
+      "sha256": "acae03004443a705c324dd3f4db4040bed802a59ed167a4fa5dcbf27d9011d1d",
+      "size": 4234320
+    },
+    "task_6_train.json": {
+      "sha256": "ef12171a8dc3bb9b42836264ff012ffbb90b644fd30a8eef1b92a0f9e2395aa7",
+      "size": 20420844
+    },
+    "task_6_test.json": {
+      "sha256": "7027b508454be3120e0a53e9d94dfef455eb8bd27f821110542bf5c0942a5358",
+      "size": 4936485
+    },
+    "task_7_train.json": {
+      "sha256": "9260e2420499a68f028e667f1cb2225bb09fcd0b950fc08bb04ca24676b7c3c2",
+      "size": 20173595
+    },
+    "task_7_test.json": {
+      "sha256": "c2e0b66510ac84794d922cc3d50a415a21dab8a9eff56f65ab89379fc6e38274",
+      "size": 5119527
+    },
+    "task_8_train.json": {
+      "sha256": "89ab91637c0a362c6db69bc716a92dafc79475e765d1c3cd54bd1bedfcd74bfa",
+      "size": 16371294
+    },
+    "task_8_test.json": {
+      "sha256": "1c8d89b49192e715e87e42dd3e2a95cb14f8e5aec5b0fe8bebcfd3e327211459",
+      "size": 4177611
+    },
+    "task_9_train.json": {
+      "sha256": "de940658a80073d87d175672c5f0ee305821a3a9edd3fdeba03b8f9c5fd385b7",
+      "size": 19347262
+    },
+    "task_9_test.json": {
+      "sha256": "b0318529e40f5ebe624d72c43425e16024e0052ca4afb2c3e1103a1cc529b636",
+      "size": 4884961
+    },
+    "task_10_train.json": {
+      "sha256": "4d36125449a11306c6cea61ba3c3ea3f5ad1f6546db5e4ffcae635dca0db11a2",
+      "size": 20969616
+    },
+    "task_10_test.json": {
+      "sha256": "688fc00ab0f9b47b380e6df4e3f99a92279c99859695bf56a2710e69e888076d",
+      "size": 5060200
+    },
+    "task_11_train.json": {
+      "sha256": "6397f961007ecb06376cdc62969385a15372ca3983f8a97292de03850ad240e4",
+      "size": 20860270
+    },
+    "task_11_test.json": {
+      "sha256": "5d0981b0e09bff47c961ebb396f26a31d426a17da3db6a349402a4f6b5111a0e",
+      "size": 5168166
+    },
+    "task_12_train.json": {
+      "sha256": "2ee295300fa85f171f36f2a14f9adacd590292cca93adc359fdac8da6fbc9d31",
+      "size": 20513255
+    },
+    "task_12_test.json": {
+      "sha256": "27499e82f90422324ce5c039a391f98ad081a29af794d80a3db1af7877bce600",
+      "size": 5210604
+    },
+    "task_13_train.json": {
+      "sha256": "c70f64cca296327e01b913551fd46b6f8f8d6162f764b6386d91375cadefacf5",
+      "size": 16883956
+    },
+    "task_13_test.json": {
+      "sha256": "f92c6f9fc3209650b4bf0e855a8dc123dd9acb4b340c52d9af5bf1b6ef87166b",
+      "size": 4094869
+    },
+    "task_14_train.json": {
+      "sha256": "85f5d251db0976396ccfd61cf4e0ee5e2e13a9fdbfb3898b6f28eba89a612193",
+      "size": 21333370
+    },
+    "task_14_test.json": {
+      "sha256": "319258464c50534751e7e8d6d5e8ac0cd8a6cb9b2390adeb5fc046d9090c8066",
+      "size": 5447907
+    }
+  }
+}
