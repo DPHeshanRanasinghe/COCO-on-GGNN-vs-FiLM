@@ -42,6 +42,10 @@ ALL_CLEAN_NOTEBOOKS = (
     NB05_PATH,
 )
 LEGACY_EVIDENCE_PATH = REPO_ROOT / "manifests" / "legacy_baseline_evidence.json"
+OFFICIAL_TEST_EVIDENCE_PATH = REPO_ROOT / "manifests" / "official_test_evidence.json"
+OFFICIAL_TEST_PROTOCOL_PATH = REPO_ROOT / "manifests" / "official_test_protocol.json"
+GALLERY_DIR = REPO_ROOT / "docs" / "gallery"
+GALLERY_MANIFEST_PATH = GALLERY_DIR / "gallery_manifest.json"
 README_PATH = REPO_ROOT / "README.md"
 PROTOCOL_DOC_PATH = REPO_ROOT / "docs" / "PROTOCOL.md"
 GALLERY_DOC_PATH = REPO_ROOT / "docs" / "GALLERY.md"
@@ -591,23 +595,24 @@ class BaselineNotebooksTests(unittest.TestCase):
                 "manifests/grouped_split_seed42.json",
                 "manifests/legacy_baseline_evidence.json",
                 "manifests/official_test_protocol.json",
+                "manifests/official_test_evidence.json",
             ):
                 self.assertIn(req, names, msg=f"Portable bundle missing {req}")
             self.assertFalse(any(n.endswith((".pt", ".pth", ".zip")) for n in names))
             self.assertEqual(res["provenance"]["schema_version"], "1.0")
 
-    def test_public_docs_accuracy_links_and_pending_honesty(self):
+    def test_public_docs_gallery_evidence_and_repo_hygiene(self):
+        from PIL import Image
+
         for doc_path in (README_PATH, PROTOCOL_DOC_PATH, GALLERY_DOC_PATH):
             self.assertTrue(doc_path.is_file(), msg=f"Missing doc: {doc_path}")
             text = doc_path.read_text(encoding="utf-8")
             lower = text.lower()
             for bad in FORBIDDEN_STRINGS + ("d:\\", "preflight_150a540", "decision_log.md"):
                 self.assertNotIn(bad, lower, msg=f"{doc_path.name} contains forbidden {bad!r}")
-            # Verify zero markdown image links or <img> tags while gallery is pending
-            self.assertIsNone(re.search(r"!\[[^\]]*\]\([^)]+\)", text), msg=f"Image link in {doc_path.name}")
             self.assertNotIn("<img", lower, msg=f"<img> tag in {doc_path.name}")
-            # Verify all local relative markdown links resolve to real files in repo
-            for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", text):
+            # Verify all local relative markdown links (including images) resolve to real files in repo
+            for target in re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", text):
                 if target.startswith(("http://", "https://", "#")):
                     continue
                 resolved = (doc_path.parent / target).resolve()
@@ -616,9 +621,122 @@ class BaselineNotebooksTests(unittest.TestCase):
                     msg=f"Broken link {target!r} in {doc_path.name} -> {resolved}",
                 )
 
+        # Verify markdown image links in README.md and docs/GALLERY.md point to valid PNGs under docs/gallery/
         readme = README_PATH.read_text(encoding="utf-8")
+        gallery_md = GALLERY_DOC_PATH.read_text(encoding="utf-8")
+        readme_imgs = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", readme)
+        gallery_imgs = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", gallery_md)
+        self.assertEqual(len(readme_imgs), 5)
+        self.assertEqual(len(gallery_imgs), 14)
+
+        gallery_dir_resolved = GALLERY_DIR.resolve()
+        for doc_path, img_targets in (
+            (README_PATH, readme_imgs),
+            (GALLERY_DOC_PATH, gallery_imgs),
+        ):
+            for target in img_targets:
+                resolved = (doc_path.parent / target).resolve()
+                self.assertEqual(
+                    resolved.parent,
+                    gallery_dir_resolved,
+                    msg=f"Image {target!r} in {doc_path.name} not under docs/gallery/",
+                )
+                self.assertEqual(resolved.suffix.lower(), ".png")
+                with Image.open(resolved) as im:
+                    im.verify()
+
+        # Verify gallery_manifest.json covers all 14 tasks & matches PNG SHA256s/sizes with zero slugs
+        self.assertTrue(GALLERY_MANIFEST_PATH.is_file())
+        gal_raw = GALLERY_MANIFEST_PATH.read_text(encoding="utf-8")
+        for bad in FORBIDDEN_STRINGS + ("/kaggle/",):
+            self.assertNotIn(bad, gal_raw.lower())
+        gal_man = json.loads(gal_raw, parse_constant=_reject_non_finite)
+        self.assertEqual(gal_man["tasks_covered"], list(range(1, 15)))
+        self.assertEqual(gal_man["total_examples"], 14)
+        self.assertTrue(gal_man["generated_from_saved_predictions_only"])
+        self.assertTrue(gal_man["do_not_tune_on_gallery"])
+        self.assertEqual(gal_man["unavailable_categories"], [])
+        self.assertEqual(len(gal_man["examples"]), 14)
+        for ex in gal_man["examples"]:
+            png_path = GALLERY_DIR / ex["image_rel_path"]
+            self.assertTrue(png_path.is_file(), msg=f"Missing gallery PNG: {png_path}")
+            self.assertEqual(png_path.stat().st_size, ex["image_size_bytes"])
+            self.assertEqual(
+                hashlib.sha256(png_path.read_bytes()).hexdigest(), ex["image_sha256"]
+            )
+
+        # Verify manifests/official_test_evidence.json & manifests/legacy_baseline_evidence.json
+        for mpath in (
+            OFFICIAL_TEST_EVIDENCE_PATH,
+            LEGACY_EVIDENCE_PATH,
+            OFFICIAL_TEST_PROTOCOL_PATH,
+        ):
+            self.assertTrue(mpath.is_file(), msg=f"Missing manifest: {mpath}")
+            mraw = mpath.read_text(encoding="utf-8")
+            for bad in FORBIDDEN_STRINGS + ("/kaggle/", "d:\\"):
+                self.assertNotIn(bad, mraw.lower(), msg=f"Forbidden {bad!r} in {mpath.name}")
+            json.loads(mraw, parse_constant=_reject_non_finite)
+
+        ot_ev = json.loads(
+            OFFICIAL_TEST_EVIDENCE_PATH.read_text(encoding="utf-8"),
+            parse_constant=_reject_non_finite,
+        )
+        leg_ev = json.loads(
+            LEGACY_EVIDENCE_PATH.read_text(encoding="utf-8"),
+            parse_constant=_reject_non_finite,
+        )
+        self.assertEqual(ot_ev["official_test_status"], "completed_verified")
+        self.assertTrue(ot_ev["official_test_evaluated"])
+        self.assertFalse(ot_ev["retraining_performed"])
+        self.assertFalse(ot_ev["test_based_checkpoint_selection"])
+        self.assertFalse(ot_ev["threshold_tuning_performed"])
+        self.assertIsNone(ot_ev["abstain_below"])
+        self.assertEqual(ot_ev["test_coverage"]["tasks_evaluated"], 14)
+        self.assertEqual(ot_ev["test_coverage"]["unique_test_images"], 9505)
+        self.assertEqual(ot_ev["test_coverage"]["total_task_image_pairs"], 12600)
+        self.assertEqual(ot_ev["test_coverage"]["fit_dev_test_overlap_count"], 0)
+        self.assertTrue(ot_ev["test_fp32_caches_and_parity"]["parity_test_detector"]["passed"])
+        self.assertIs(
+            ot_ev["oracle_detector_test_diagnostic_reference"][
+                "is_proven_mathematical_ap_upper_bound"
+            ],
+            False,
+        )
+        self.assertEqual(leg_ev["official_test_status"], "completed_verified")
+        self.assertEqual(
+            leg_ev["official_test_evidence_path"], "manifests/official_test_evidence.json"
+        )
+        self.assertEqual(
+            leg_ev["official_test_summary"]["evidence_sha256"],
+            hashlib.sha256(OFFICIAL_TEST_EVIDENCE_PATH.read_bytes()).hexdigest(),
+        )
+
+        # Verify zero heavy binaries, test shards, or prediction JSONs inside the Git working tree
+        for fp in REPO_ROOT.rglob("*"):
+            if not fp.is_file():
+                continue
+            rel = fp.relative_to(REPO_ROOT).as_posix()
+            if rel.startswith(".git/"):
+                continue
+            self.assertFalse(
+                rel.endswith((".pt", ".pth", ".zip")),
+                msg=f"Heavy binary present in repo: {rel}",
+            )
+            self.assertFalse(
+                "official_test_predictions_" in rel,
+                msg=f"Official-test prediction JSON present in repo: {rel}",
+            )
+            self.assertFalse(
+                "/shards/" in rel,
+                msg=f"Cache shard present in repo: {rel}",
+            )
+
         self.assertIn("14 COCO-Tasks benchmark prompts", readme)
-        self.assertIn("Pending Execution", readme)
+        self.assertIn("0.2969", readme)
+        self.assertIn("0.2628", readme)
+        self.assertIn("0.5122", readme)
+        self.assertIn("0.7152", readme)
+        self.assertNotIn("Pending Execution", readme)
         self.assertIn("COCO 2014", readme)
         self.assertIn("Sawatzky", readme)
         self.assertIn("research/film-ggnn-ablation-bc", readme)

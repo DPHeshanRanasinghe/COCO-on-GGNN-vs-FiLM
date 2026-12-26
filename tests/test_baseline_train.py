@@ -1529,7 +1529,10 @@ class TestSavedStage3BBaselineEvidence(unittest.TestCase):
             ev["evidence_type"],
             "distilled_legacy_film_ggnn_controlled_baseline_evidence",
         )
-        self.assertEqual(ev["official_test_status"], "pending_locked_execution")
+        self.assertEqual(ev["official_test_status"], "completed_verified")
+        self.assertEqual(
+            ev["official_test_evidence_path"], "manifests/official_test_evidence.json"
+        )
         self.assertFalse(ev["official_test_evaluated"])
         self.assertTrue(ev["official_test_excluded"])
         self.assertFalse(ev["threshold_tuning_performed"])

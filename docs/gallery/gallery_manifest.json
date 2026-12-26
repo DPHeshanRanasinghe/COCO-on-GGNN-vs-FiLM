@@ -1,0 +1,2456 @@
+{
+  "schema_version": "1.0",
+  "created_utc": "2026-12-26T17:44:45.280749+00:00",
+  "split_name": "official_test",
+  "supported_task_interface": "14_coco_tasks_benchmark_prompts_only",
+  "do_not_tune_on_gallery": true,
+  "generated_from_saved_predictions_only": true,
+  "selection_rule": {
+    "method": "deterministic_two_phase_14_task_and_5_category_coverage",
+    "uses_randomness": false,
+    "categories": [
+      "both_hit",
+      "film_only_hit",
+      "ggnn_only_hit",
+      "both_miss",
+      "negative_pair"
+    ],
+    "top1_tie_break": "max by (score, -original_index) matching protocol.selection_metrics",
+    "canonical_bucket_sort": "(-round(selection_priority, 9), image_id, task_id) preferring unseen image_id",
+    "phase_1": "Select 1 representative example per task 1..14, rotating target category as CASE_CATEGORIES[(task_id - 1) % 5] with deterministic least-represented category fallback when a task lacks its target category.",
+    "phase_2": "For each category in CASE_CATEGORIES, add highest-priority unselected (task_id, image_id) pairs until at least min_per_category examples are selected or the dataset category is exhausted.",
+    "priority_formulas": {
+      "both_hit": "min(film_top1_score, ggnn_top1_score) + 0.5 * min(film_margin, ggnn_margin)",
+      "film_only_hit": "abs(film_top1_score - ggnn_top1_score) + 0.5 * (film_top1_score + film_margin)",
+      "ggnn_only_hit": "abs(ggnn_top1_score - film_top1_score) + 0.5 * (ggnn_top1_score + ggnn_margin)",
+      "both_miss": "max(film_top1_score, ggnn_top1_score) + (0.25 if any_candidate_hits_gt else 0.0)",
+      "negative_pair": "max(film_top1_score, ggnn_top1_score)"
+    },
+    "iou_threshold": 0.5,
+    "abstain_below": null,
+    "min_per_category": 2,
+    "max_extra_candidates": 2,
+    "max_compact_examples": 5
+  },
+  "visualization_settings": {
+    "iou_threshold": 0.5,
+    "max_extra_candidates": 2,
+    "panel_height": 360,
+    "top1_line_width": 5,
+    "extra_line_width": 2,
+    "abstain_below": null,
+    "detector_conf_thresh": 0.2
+  },
+  "film_provenance": {
+    "predictions_path": "official_test_eval/official_test_predictions_legacy_s1_film.json",
+    "predictions_filename": "official_test_predictions_legacy_s1_film.json",
+    "predictions_sha256": "f3b337f224286c5b14371a0045209aaa0ed3800dff41e17094457c5d6c8244ff",
+    "predictions_size_bytes": 48804169,
+    "has_prediction_headers": true,
+    "present_prediction_header_keys": [
+      "abstain_below",
+      "best_checkpoint_path",
+      "best_checkpoint_sha256",
+      "cache_binding_fingerprints",
+      "config_name",
+      "contains_official_test_results",
+      "created_utc",
+      "official_test_evaluated",
+      "retraining_performed",
+      "schema_version",
+      "selected_epoch",
+      "split",
+      "test_based_checkpoint_selection",
+      "threshold_tuning_performed",
+      "total_task_image_pairs",
+      "trained_on_split",
+      "training_population",
+      "unique_test_images"
+    ],
+    "config_name": "legacy_s1_film",
+    "checkpoint_sha256": "db625f023f69ff45bbecd414a538fed2a152ec8e3b6e399eefd791e1b970c1f0",
+    "dataset_fingerprint": "0f6f03f350bd62b2a5c302c58e148ec6ab5d1fef441f37882bc3a6d34aab2def",
+    "split_fingerprint": "e5648f4c2bc934b8aae48aa332ca4915bcf3dcf9e50bfb4b600425233ebe89cc",
+    "trained_on_split": "fit_subset_24243_images_not_full_official_train",
+    "training_population": "positive_only_fit_pairs",
+    "selected_epoch": 3,
+    "prediction_split": "official_test",
+    "abstain_below": null,
+    "official_test_evaluated": true,
+    "threshold_tuning_performed": false,
+    "encoder_model": "MobileCLIP-S1",
+    "detector_model": "yolov8n.pt",
+    "detector_conf_thresh": 0.2,
+    "run_manifest_path": null,
+    "run_manifest_sha256": null,
+    "evidence_manifest_path": "manifests/legacy_baseline_evidence.json",
+    "evidence_manifest_sha256": "52fa81e79873eadc669f884b9292d99ed16d1eb51dfc412eb13a29478615130c",
+    "field_sources": {
+      "config_name": [
+        "expected_config_name",
+        "predictions.config_name",
+        "evidence_manifest.models.legacy_s1_film.config_name"
+      ],
+      "checkpoint_sha256": [
+        "predictions.best_checkpoint_sha256",
+        "evidence_manifest.models.legacy_s1_film.best_dev_checkpoint.sha256",
+        "evidence_manifest.models.legacy_s1_film.selection_summary.best_checkpoint_sha256"
+      ],
+      "dataset_fingerprint": [
+        "predictions.cache_binding_fingerprints.dataset_fingerprint",
+        "evidence_manifest.dataset_fingerprint"
+      ],
+      "split_fingerprint": [
+        "predictions.cache_binding_fingerprints.split_fingerprint",
+        "evidence_manifest.split_fingerprint"
+      ],
+      "trained_on_split": [
+        "predictions.trained_on_split",
+        "evidence_manifest.trained_on_split",
+        "evidence_manifest.models.legacy_s1_film.trained_on_split"
+      ],
+      "training_population": [
+        "predictions.training_population",
+        "evidence_manifest.models.legacy_s1_film.training_population"
+      ],
+      "selected_epoch": [
+        "predictions.selected_epoch",
+        "evidence_manifest.models.legacy_s1_film.selection_summary.selected_epoch"
+      ]
+    }
+  },
+  "ggnn_provenance": {
+    "predictions_path": "official_test_eval/official_test_predictions_legacy_s1_ggnn.json",
+    "predictions_filename": "official_test_predictions_legacy_s1_ggnn.json",
+    "predictions_sha256": "3204c7ff6879e1751359e72861394b8cb6be19992d71e252dd44aa40046ece6f",
+    "predictions_size_bytes": 48905463,
+    "has_prediction_headers": true,
+    "present_prediction_header_keys": [
+      "abstain_below",
+      "best_checkpoint_path",
+      "best_checkpoint_sha256",
+      "cache_binding_fingerprints",
+      "config_name",
+      "contains_official_test_results",
+      "created_utc",
+      "official_test_evaluated",
+      "retraining_performed",
+      "schema_version",
+      "selected_epoch",
+      "split",
+      "test_based_checkpoint_selection",
+      "threshold_tuning_performed",
+      "total_task_image_pairs",
+      "trained_on_split",
+      "training_population",
+      "unique_test_images"
+    ],
+    "config_name": "legacy_s1_ggnn",
+    "checkpoint_sha256": "7e1f236bece2e6024afc29c4e68779dae34e3d61f3c516a3186e69fb7cb893ec",
+    "dataset_fingerprint": "0f6f03f350bd62b2a5c302c58e148ec6ab5d1fef441f37882bc3a6d34aab2def",
+    "split_fingerprint": "e5648f4c2bc934b8aae48aa332ca4915bcf3dcf9e50bfb4b600425233ebe89cc",
+    "trained_on_split": "fit_subset_24243_images_not_full_official_train",
+    "training_population": "positive_only_fit_pairs",
+    "selected_epoch": 3,
+    "prediction_split": "official_test",
+    "abstain_below": null,
+    "official_test_evaluated": true,
+    "threshold_tuning_performed": false,
+    "encoder_model": "MobileCLIP-S1",
+    "detector_model": "yolov8n.pt",
+    "detector_conf_thresh": 0.2,
+    "run_manifest_path": null,
+    "run_manifest_sha256": null,
+    "evidence_manifest_path": "manifests/legacy_baseline_evidence.json",
+    "evidence_manifest_sha256": "52fa81e79873eadc669f884b9292d99ed16d1eb51dfc412eb13a29478615130c",
+    "field_sources": {
+      "config_name": [
+        "expected_config_name",
+        "predictions.config_name",
+        "evidence_manifest.models.legacy_s1_ggnn.config_name"
+      ],
+      "checkpoint_sha256": [
+        "predictions.best_checkpoint_sha256",
+        "evidence_manifest.models.legacy_s1_ggnn.best_dev_checkpoint.sha256",
+        "evidence_manifest.models.legacy_s1_ggnn.selection_summary.best_checkpoint_sha256"
+      ],
+      "dataset_fingerprint": [
+        "predictions.cache_binding_fingerprints.dataset_fingerprint",
+        "evidence_manifest.dataset_fingerprint"
+      ],
+      "split_fingerprint": [
+        "predictions.cache_binding_fingerprints.split_fingerprint",
+        "evidence_manifest.split_fingerprint"
+      ],
+      "trained_on_split": [
+        "predictions.trained_on_split",
+        "evidence_manifest.trained_on_split",
+        "evidence_manifest.models.legacy_s1_ggnn.trained_on_split"
+      ],
+      "training_population": [
+        "predictions.training_population",
+        "evidence_manifest.models.legacy_s1_ggnn.training_population"
+      ],
+      "selected_epoch": [
+        "predictions.selected_epoch",
+        "evidence_manifest.models.legacy_s1_ggnn.selection_summary.selected_epoch"
+      ]
+    }
+  },
+  "dataset_attribution": {
+    "coco": "COCO 2014 \u2014 Tsung-Yi Lin et al., 'Microsoft COCO: Common Objects in Context', ECCV 2014 (https://cocodataset.org/)",
+    "coco_tasks": "COCO-Tasks \u2014 Johann Sawatzky, Yaser Souri, Christian Grund, Juergen Gall, 'What Object Should I Use? - Task Driven Object Detection', CVPR 2019",
+    "usage_note": "All qualitative overlays are rendered directly from external COCO 2014 JPEGs and COCO-Tasks annotations using saved model predictions only. Do not tune thresholds or hyperparameters on gallery examples."
+  },
+  "total_evaluated_pairs": 12600,
+  "available_category_counts": {
+    "both_hit": 3285,
+    "film_only_hit": 191,
+    "ggnn_only_hit": 257,
+    "both_miss": 2440,
+    "negative_pair": 6427
+  },
+  "category_counts": {
+    "both_hit": 3,
+    "film_only_hit": 3,
+    "ggnn_only_hit": 3,
+    "both_miss": 3,
+    "negative_pair": 2
+  },
+  "unavailable_categories": [],
+  "category_shortfalls": {},
+  "tasks_covered": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+  ],
+  "total_examples": 14,
+  "compact_example_ids": [
+    "t01_img000000262347_both_hit",
+    "t12_img000000208649_film_only_hit",
+    "t13_img000000498100_ggnn_only_hit",
+    "t04_img000000529670_both_miss",
+    "t10_img000000218988_negative_pair"
+  ],
+  "examples": [
+    {
+      "example_id": "t01_img000000262347_both_hit",
+      "task_id": 1,
+      "task_prompt": "step on something to reach the top of a shelf",
+      "image_id": 262347,
+      "file_name": "COCO_val2014_000000262347.jpg",
+      "case_type": "both_hit",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 1.2392916083335876,
+      "image_rel_path": "t01_img000000262347_both_hit.png",
+      "image_sha256": "1ce4b167ecba232eb506ecd0c6decb0c1dfe804954ca91a472f1e3584c61a9f3",
+      "image_size_bytes": 508458,
+      "image_width": 1672,
+      "image_height": 510,
+      "num_gt_preferred": 1,
+      "gt_preferred_bboxes": [
+        [
+          341.73,
+          153.84,
+          202.88,
+          144.39
+        ]
+      ],
+      "film_num_candidates": 1,
+      "ggnn_num_candidates": 1,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          341.3494873046875,
+          154.18374633789062,
+          204.96697998046875,
+          141.0733642578125
+        ],
+        "score": 0.8261944055557251,
+        "det_conf": 0.8760243654251099,
+        "suitability_prob": 0.9431180953979492,
+        "iou": 0.9673081036046726,
+        "hit": true,
+        "candidate_index": 0,
+        "yolo_class_id": 13,
+        "coco_category_id": 15
+      },
+      "ggnn_top1": {
+        "bbox": [
+          341.3494873046875,
+          154.18374633789062,
+          204.96697998046875,
+          141.0733642578125
+        ],
+        "score": 0.8760049343109131,
+        "det_conf": 0.8760243654251099,
+        "suitability_prob": 0.9999778270721436,
+        "iou": 0.9673081036046726,
+        "hit": true,
+        "candidate_index": 0,
+        "yolo_class_id": 13,
+        "coco_category_id": 15
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            341.3494873046875,
+            154.18374633789062,
+            204.96697998046875,
+            141.0733642578125
+          ],
+          "score": 0.8261944055557251,
+          "det_conf": 0.8760243654251099,
+          "suitability_prob": 0.9431180953979492,
+          "iou": 0.9673081036046726,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 13,
+          "coco_category_id": 15
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            341.3494873046875,
+            154.18374633789062,
+            204.96697998046875,
+            141.0733642578125
+          ],
+          "score": 0.8760049343109131,
+          "det_conf": 0.8760243654251099,
+          "suitability_prob": 0.9999778270721436,
+          "iou": 0.9673081036046726,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 13,
+          "coco_category_id": 15
+        }
+      ]
+    },
+    {
+      "example_id": "t02_img000000543090_film_only_hit",
+      "task_id": 2,
+      "task_prompt": "sit comfortably",
+      "image_id": 543090,
+      "file_name": "COCO_val2014_000000543090.jpg",
+      "case_type": "film_only_hit",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 0.8553975522518158,
+      "image_rel_path": "t02_img000000543090_film_only_hit.png",
+      "image_sha256": "f93e1ac0f0558841a84a7aac8c128291c5a8707f162bba8b2274f700acaf581b",
+      "image_size_bytes": 455530,
+      "image_width": 1732,
+      "image_height": 510,
+      "num_gt_preferred": 1,
+      "gt_preferred_bboxes": [
+        [
+          213.13,
+          165.4,
+          239.93,
+          124.22
+        ]
+      ],
+      "film_num_candidates": 16,
+      "ggnn_num_candidates": 16,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          217.79798889160156,
+          168.7844696044922,
+          234.8804473876953,
+          123.27714538574219
+        ],
+        "score": 0.8001114130020142,
+        "det_conf": 0.855144739151001,
+        "suitability_prob": 0.9356444478034973,
+        "iou": 0.9343039182601156,
+        "hit": true,
+        "candidate_index": 0,
+        "yolo_class_id": 57,
+        "coco_category_id": 63
+      },
+      "ggnn_top1": {
+        "bbox": [
+          43.94015121459961,
+          191.88475036621094,
+          81.61448287963867,
+          109.45082092285156
+        ],
+        "score": 0.5665237903594971,
+        "det_conf": 0.6674849390983582,
+        "suitability_prob": 0.8487439155578613,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 1,
+        "yolo_class_id": 56,
+        "coco_category_id": 62
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            217.79798889160156,
+            168.7844696044922,
+            234.8804473876953,
+            123.27714538574219
+          ],
+          "score": 0.8001114130020142,
+          "det_conf": 0.855144739151001,
+          "suitability_prob": 0.9356444478034973,
+          "iou": 0.9343039182601156,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 57,
+          "coco_category_id": 63
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            43.94015121459961,
+            191.88475036621094,
+            81.61448287963867,
+            109.45082092285156
+          ],
+          "score": 0.3566029667854309,
+          "det_conf": 0.6674849390983582,
+          "suitability_prob": 0.5342487096786499,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 1,
+          "yolo_class_id": 56,
+          "coco_category_id": 62
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            101.69139099121094,
+            161.50555419921875,
+            47.62391662597656,
+            91.75982666015625
+          ],
+          "score": 0.23029686510562897,
+          "det_conf": 0.5434858798980713,
+          "suitability_prob": 0.42374029755592346,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 3,
+          "yolo_class_id": 56,
+          "coco_category_id": 62
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            43.94015121459961,
+            191.88475036621094,
+            81.61448287963867,
+            109.45082092285156
+          ],
+          "score": 0.5665237903594971,
+          "det_conf": 0.6674849390983582,
+          "suitability_prob": 0.8487439155578613,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 1,
+          "yolo_class_id": 56,
+          "coco_category_id": 62
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            217.79798889160156,
+            168.7844696044922,
+            234.8804473876953,
+            123.27714538574219
+          ],
+          "score": 0.5658184289932251,
+          "det_conf": 0.855144739151001,
+          "suitability_prob": 0.6616639494895935,
+          "iou": 0.9343039182601156,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 57,
+          "coco_category_id": 63
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            101.69139099121094,
+            161.50555419921875,
+            47.62391662597656,
+            91.75982666015625
+          ],
+          "score": 0.39447787404060364,
+          "det_conf": 0.5434858798980713,
+          "suitability_prob": 0.7258291244506836,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 3,
+          "yolo_class_id": 56,
+          "coco_category_id": 62
+        }
+      ]
+    },
+    {
+      "example_id": "t03_img000000269089_ggnn_only_hit",
+      "task_id": 3,
+      "task_prompt": "place flowers in something",
+      "image_id": 269089,
+      "file_name": "COCO_val2014_000000269089.jpg",
+      "case_type": "ggnn_only_hit",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 0.5439673364162445,
+      "image_rel_path": "t03_img000000269089_ggnn_only_hit.png",
+      "image_sha256": "745705898fd5092158c8bb2a3ea72e17ac0c8c2da99fef8edc4fd79905ed8fe9",
+      "image_size_bytes": 312944,
+      "image_width": 1402,
+      "image_height": 510,
+      "num_gt_preferred": 1,
+      "gt_preferred_bboxes": [
+        [
+          331.32,
+          77.64,
+          166.3,
+          176.82
+        ]
+      ],
+      "film_num_candidates": 13,
+      "ggnn_num_candidates": 13,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          426.57049560546875,
+          0.0,
+          73.42950439453125,
+          63.6188850402832
+        ],
+        "score": 0.3935260474681854,
+        "det_conf": 0.7651739120483398,
+        "suitability_prob": 0.5142962336540222,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 3,
+        "yolo_class_id": 41,
+        "coco_category_id": 47
+      },
+      "ggnn_top1": {
+        "bbox": [
+          330.8841247558594,
+          79.66241455078125,
+          166.99801635742188,
+          174.42147827148438
+        ],
+        "score": 0.5773797035217285,
+        "det_conf": 0.9186580777168274,
+        "suitability_prob": 0.6285033822059631,
+        "iou": 0.9823678427773671,
+        "hit": true,
+        "candidate_index": 0,
+        "yolo_class_id": 41,
+        "coco_category_id": 47
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            426.57049560546875,
+            0.0,
+            73.42950439453125,
+            63.6188850402832
+          ],
+          "score": 0.3935260474681854,
+          "det_conf": 0.7651739120483398,
+          "suitability_prob": 0.5142962336540222,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 3,
+          "yolo_class_id": 41,
+          "coco_category_id": 47
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            330.8841247558594,
+            79.66241455078125,
+            166.99801635742188,
+            174.42147827148438
+          ],
+          "score": 0.3694317042827606,
+          "det_conf": 0.9186580777168274,
+          "suitability_prob": 0.4021427631378174,
+          "iou": 0.9823678427773671,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 41,
+          "coco_category_id": 47
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            296.8901062011719,
+            238.9661865234375,
+            177.57650756835938,
+            45.619873046875
+          ],
+          "score": 0.07853572070598602,
+          "det_conf": 0.26842498779296875,
+          "suitability_prob": 0.2925797700881958,
+          "iou": 0.06285049534278102,
+          "hit": false,
+          "candidate_index": 7,
+          "yolo_class_id": 44,
+          "coco_category_id": 50
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            330.8841247558594,
+            79.66241455078125,
+            166.99801635742188,
+            174.42147827148438
+          ],
+          "score": 0.5773797035217285,
+          "det_conf": 0.9186580777168274,
+          "suitability_prob": 0.6285033822059631,
+          "iou": 0.9823678427773671,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 41,
+          "coco_category_id": 47
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            426.57049560546875,
+            0.0,
+            73.42950439453125,
+            63.6188850402832
+          ],
+          "score": 0.4345320463180542,
+          "det_conf": 0.7651739120483398,
+          "suitability_prob": 0.5678866505622864,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 3,
+          "yolo_class_id": 41,
+          "coco_category_id": 47
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            269.24554443359375,
+            7.3211669921875,
+            176.08563232421875,
+            139.44248962402344
+          ],
+          "score": 0.1854381412267685,
+          "det_conf": 0.8039440512657166,
+          "suitability_prob": 0.23066051304340363,
+          "iou": 0.17103280684781763,
+          "hit": false,
+          "candidate_index": 1,
+          "yolo_class_id": 45,
+          "coco_category_id": 51
+        }
+      ]
+    },
+    {
+      "example_id": "t04_img000000529670_both_miss",
+      "task_id": 4,
+      "task_prompt": "get potatoes out of fire",
+      "image_id": 529670,
+      "file_name": "COCO_val2014_000000529670.jpg",
+      "case_type": "both_miss",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 1.2022083401679993,
+      "image_rel_path": "t04_img000000529670_both_miss.png",
+      "image_sha256": "c50859f54f196a09175507f59234c6b1e84c7f52f9d78cf54cc40bc59ef51a3a",
+      "image_size_bytes": 344746,
+      "image_width": 1132,
+      "image_height": 510,
+      "num_gt_preferred": 1,
+      "gt_preferred_bboxes": [
+        [
+          411.22,
+          370.66,
+          191.78,
+          182.49
+        ]
+      ],
+      "film_num_candidates": 3,
+      "ggnn_num_candidates": 3,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          407.55584716796875,
+          43.480655670166016,
+          102.619140625,
+          90.00707626342773
+        ],
+        "score": 0.9522083401679993,
+        "det_conf": 0.9526163339614868,
+        "suitability_prob": 0.9995717406272888,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 0,
+        "yolo_class_id": 29,
+        "coco_category_id": 34
+      },
+      "ggnn_top1": {
+        "bbox": [
+          407.55584716796875,
+          43.480655670166016,
+          102.619140625,
+          90.00707626342773
+        ],
+        "score": 0.9424667954444885,
+        "det_conf": 0.9526163339614868,
+        "suitability_prob": 0.9893456101417542,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 0,
+        "yolo_class_id": 29,
+        "coco_category_id": 34
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            407.55584716796875,
+            43.480655670166016,
+            102.619140625,
+            90.00707626342773
+          ],
+          "score": 0.9522083401679993,
+          "det_conf": 0.9526163339614868,
+          "suitability_prob": 0.9995717406272888,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 0,
+          "yolo_class_id": 29,
+          "coco_category_id": 34
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            413.04425048828125,
+            369.66070556640625,
+            189.95574951171875,
+            183.3743896484375
+          ],
+          "score": 0.46936705708503723,
+          "det_conf": 0.4739282727241516,
+          "suitability_prob": 0.9903756976127625,
+          "iou": 0.9845242745388263,
+          "hit": true,
+          "candidate_index": 2,
+          "yolo_class_id": 34,
+          "coco_category_id": 39
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            42.827239990234375,
+            9.1337890625,
+            335.26934814453125,
+            604.1119384765625
+          ],
+          "score": 2.097106488463396e-07,
+          "det_conf": 0.8138607144355774,
+          "suitability_prob": 2.576738893367292e-07,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 1,
+          "yolo_class_id": 0,
+          "coco_category_id": 1
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            407.55584716796875,
+            43.480655670166016,
+            102.619140625,
+            90.00707626342773
+          ],
+          "score": 0.9424667954444885,
+          "det_conf": 0.9526163339614868,
+          "suitability_prob": 0.9893456101417542,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 0,
+          "yolo_class_id": 29,
+          "coco_category_id": 34
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            413.04425048828125,
+            369.66070556640625,
+            189.95574951171875,
+            183.3743896484375
+          ],
+          "score": 0.4725286662578583,
+          "det_conf": 0.4739282727241516,
+          "suitability_prob": 0.9970467686653137,
+          "iou": 0.9845242745388263,
+          "hit": true,
+          "candidate_index": 2,
+          "yolo_class_id": 34,
+          "coco_category_id": 39
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            42.827239990234375,
+            9.1337890625,
+            335.26934814453125,
+            604.1119384765625
+          ],
+          "score": 2.670778940228047e-07,
+          "det_conf": 0.8138607144355774,
+          "suitability_prob": 3.281616898220818e-07,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 1,
+          "yolo_class_id": 0,
+          "coco_category_id": 1
+        }
+      ]
+    },
+    {
+      "example_id": "t05_img000000287171_negative_pair",
+      "task_id": 5,
+      "task_prompt": "water a plant",
+      "image_id": 287171,
+      "file_name": "COCO_val2014_000000287171.jpg",
+      "case_type": "negative_pair",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 0.9376603960990906,
+      "image_rel_path": "t05_img000000287171_negative_pair.png",
+      "image_sha256": "93d9f1d3baf07f1c95a7fa6ce3b123874d31558b4aa8607f79dfe61362088285",
+      "image_size_bytes": 347323,
+      "image_width": 1681,
+      "image_height": 510,
+      "num_gt_preferred": 0,
+      "gt_preferred_bboxes": [],
+      "film_num_candidates": 1,
+      "ggnn_num_candidates": 1,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          439.757568359375,
+          148.09808349609375,
+          82.3048095703125,
+          156.27490234375
+        ],
+        "score": 0.4833643138408661,
+        "det_conf": 0.93773353099823,
+        "suitability_prob": 0.515460193157196,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 0,
+        "yolo_class_id": 75,
+        "coco_category_id": 86
+      },
+      "ggnn_top1": {
+        "bbox": [
+          439.757568359375,
+          148.09808349609375,
+          82.3048095703125,
+          156.27490234375
+        ],
+        "score": 0.9376603960990906,
+        "det_conf": 0.93773353099823,
+        "suitability_prob": 0.9999220371246338,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 0,
+        "yolo_class_id": 75,
+        "coco_category_id": 86
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            439.757568359375,
+            148.09808349609375,
+            82.3048095703125,
+            156.27490234375
+          ],
+          "score": 0.4833643138408661,
+          "det_conf": 0.93773353099823,
+          "suitability_prob": 0.515460193157196,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 0,
+          "yolo_class_id": 75,
+          "coco_category_id": 86
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            439.757568359375,
+            148.09808349609375,
+            82.3048095703125,
+            156.27490234375
+          ],
+          "score": 0.9376603960990906,
+          "det_conf": 0.93773353099823,
+          "suitability_prob": 0.9999220371246338,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 0,
+          "yolo_class_id": 75,
+          "coco_category_id": 86
+        }
+      ]
+    },
+    {
+      "example_id": "t06_img000000170038_both_hit",
+      "task_id": 6,
+      "task_prompt": "get lemon out of tea",
+      "image_id": 170038,
+      "file_name": "COCO_val2014_000000170038.jpg",
+      "case_type": "both_hit",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 1.2188432477414608,
+      "image_rel_path": "t06_img000000170038_both_hit.png",
+      "image_sha256": "ac552fbe730cc4e8f5c21a03b5bc977b3b2d8fb7415666dd4cd78e7909053c87",
+      "image_size_bytes": 308222,
+      "image_width": 1732,
+      "image_height": 510,
+      "num_gt_preferred": 1,
+      "gt_preferred_bboxes": [
+        [
+          449.03,
+          248.01,
+          143.75,
+          110.72
+        ]
+      ],
+      "film_num_candidates": 5,
+      "ggnn_num_candidates": 5,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          444.1484375,
+          244.74578857421875,
+          154.1094970703125,
+          114.89117431640625
+        ],
+        "score": 0.8615267872810364,
+        "det_conf": 0.9049822688102722,
+        "suitability_prob": 0.9519819617271423,
+        "iou": 0.8989134091863119,
+        "hit": true,
+        "candidate_index": 0,
+        "yolo_class_id": 43,
+        "coco_category_id": 49
+      },
+      "ggnn_top1": {
+        "bbox": [
+          444.1484375,
+          244.74578857421875,
+          154.1094970703125,
+          114.89117431640625
+        ],
+        "score": 0.828177809715271,
+        "det_conf": 0.9049822688102722,
+        "suitability_prob": 0.9151315093040466,
+        "iou": 0.8989134091863119,
+        "hit": true,
+        "candidate_index": 0,
+        "yolo_class_id": 43,
+        "coco_category_id": 49
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            444.1484375,
+            244.74578857421875,
+            154.1094970703125,
+            114.89117431640625
+          ],
+          "score": 0.8615267872810364,
+          "det_conf": 0.9049822688102722,
+          "suitability_prob": 0.9519819617271423,
+          "iou": 0.8989134091863119,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 43,
+          "coco_category_id": 49
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            199.56155395507812,
+            232.05316162109375,
+            139.1265869140625,
+            113.95013427734375
+          ],
+          "score": 0.08019591122865677,
+          "det_conf": 0.4783686697483063,
+          "suitability_prob": 0.16764457523822784,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 3,
+          "yolo_class_id": 45,
+          "coco_category_id": 51
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            90.66165924072266,
+            191.5430450439453,
+            136.04149627685547,
+            107.90513610839844
+          ],
+          "score": 0.02257738634943962,
+          "det_conf": 0.6830936074256897,
+          "suitability_prob": 0.03305167332291603,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 2,
+          "yolo_class_id": 45,
+          "coco_category_id": 51
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            444.1484375,
+            244.74578857421875,
+            154.1094970703125,
+            114.89117431640625
+          ],
+          "score": 0.828177809715271,
+          "det_conf": 0.9049822688102722,
+          "suitability_prob": 0.9151315093040466,
+          "iou": 0.8989134091863119,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 43,
+          "coco_category_id": 49
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            199.56155395507812,
+            232.05316162109375,
+            139.1265869140625,
+            113.95013427734375
+          ],
+          "score": 0.002989418338984251,
+          "det_conf": 0.4783686697483063,
+          "suitability_prob": 0.0062491935677826405,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 3,
+          "yolo_class_id": 45,
+          "coco_category_id": 51
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            90.66165924072266,
+            191.5430450439453,
+            136.04149627685547,
+            107.90513610839844
+          ],
+          "score": 0.0029202892910689116,
+          "det_conf": 0.6830936074256897,
+          "suitability_prob": 0.004275093786418438,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 2,
+          "yolo_class_id": 45,
+          "coco_category_id": 51
+        }
+      ]
+    },
+    {
+      "example_id": "t07_img000000027517_film_only_hit",
+      "task_id": 7,
+      "task_prompt": "dig a hole",
+      "image_id": 27517,
+      "file_name": "COCO_val2014_000000027517.jpg",
+      "case_type": "film_only_hit",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 0.6789712831377983,
+      "image_rel_path": "t07_img000000027517_film_only_hit.png",
+      "image_sha256": "6627c73cd57af23a034cec530e74c643ed67f41ba5010832a30de6b58cc3e973",
+      "image_size_bytes": 292458,
+      "image_width": 1492,
+      "image_height": 510,
+      "num_gt_preferred": 1,
+      "gt_preferred_bboxes": [
+        [
+          71.27,
+          102.84,
+          37.91,
+          102.85
+        ]
+      ],
+      "film_num_candidates": 6,
+      "ggnn_num_candidates": 6,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          70.86007690429688,
+          104.98208618164062,
+          34.26691436767578,
+          100.00587463378906
+        ],
+        "score": 0.4614032208919525,
+        "det_conf": 0.7890315651893616,
+        "suitability_prob": 0.5847715735435486,
+        "iou": 0.8593566451705417,
+        "hit": true,
+        "candidate_index": 1,
+        "yolo_class_id": 39,
+        "coco_category_id": 44
+      },
+      "ggnn_top1": {
+        "bbox": [
+          0.25807619094848633,
+          190.44442749023438,
+          78.24718809127808,
+          30.59796142578125
+        ],
+        "score": 0.17513054609298706,
+        "det_conf": 0.23021696507930756,
+        "suitability_prob": 0.7607195377349854,
+        "iou": 0.017840332762896236,
+        "hit": false,
+        "candidate_index": 5,
+        "yolo_class_id": 73,
+        "coco_category_id": 84
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            70.86007690429688,
+            104.98208618164062,
+            34.26691436767578,
+            100.00587463378906
+          ],
+          "score": 0.4614032208919525,
+          "det_conf": 0.7890315651893616,
+          "suitability_prob": 0.5847715735435486,
+          "iou": 0.8593566451705417,
+          "hit": true,
+          "candidate_index": 1,
+          "yolo_class_id": 39,
+          "coco_category_id": 44
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            0.0,
+            146.47584533691406,
+            393.9511413574219,
+            227.5470733642578
+          ],
+          "score": 0.13740922510623932,
+          "det_conf": 0.46681803464889526,
+          "suitability_prob": 0.29435285925865173,
+          "iou": 0.024588068183040462,
+          "hit": false,
+          "candidate_index": 3,
+          "yolo_class_id": 0,
+          "coco_category_id": 1
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            125.95915985107422,
+            146.03643798828125,
+            251.5323257446289,
+            198.96353149414062
+          ],
+          "score": 0.10072769969701767,
+          "det_conf": 0.3134413957595825,
+          "suitability_prob": 0.3213605582714081,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 4,
+          "yolo_class_id": 0,
+          "coco_category_id": 1
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            0.25807619094848633,
+            190.44442749023438,
+            78.24718809127808,
+            30.59796142578125
+          ],
+          "score": 0.17513054609298706,
+          "det_conf": 0.23021696507930756,
+          "suitability_prob": 0.7607195377349854,
+          "iou": 0.017840332762896236,
+          "hit": false,
+          "candidate_index": 5,
+          "yolo_class_id": 73,
+          "coco_category_id": 84
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            70.86007690429688,
+            104.98208618164062,
+            34.26691436767578,
+            100.00587463378906
+          ],
+          "score": 0.0977136641740799,
+          "det_conf": 0.7890315651893616,
+          "suitability_prob": 0.12383998930454254,
+          "iou": 0.8593566451705417,
+          "hit": true,
+          "candidate_index": 1,
+          "yolo_class_id": 39,
+          "coco_category_id": 44
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            125.95915985107422,
+            146.03643798828125,
+            251.5323257446289,
+            198.96353149414062
+          ],
+          "score": 0.013093105517327785,
+          "det_conf": 0.3134413957595825,
+          "suitability_prob": 0.04177210107445717,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 4,
+          "yolo_class_id": 0,
+          "coco_category_id": 1
+        }
+      ]
+    },
+    {
+      "example_id": "t08_img000000306486_ggnn_only_hit",
+      "task_id": 8,
+      "task_prompt": "open a bottle of beer",
+      "image_id": 306486,
+      "file_name": "COCO_val2014_000000306486.jpg",
+      "case_type": "ggnn_only_hit",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 0.6550008915364742,
+      "image_rel_path": "t08_img000000306486_ggnn_only_hit.png",
+      "image_sha256": "990e3205f5c631327cba9ec5781b720013d0b61460645a43a01f601973912439",
+      "image_size_bytes": 408457,
+      "image_width": 1492,
+      "image_height": 510,
+      "num_gt_preferred": 5,
+      "gt_preferred_bboxes": [
+        [
+          203.09,
+          349.83,
+          149.71,
+          13.86
+        ],
+        [
+          459.5,
+          348.64,
+          135.61,
+          56.06
+        ],
+        [
+          237.71,
+          377.42,
+          131.81,
+          6.94
+        ],
+        [
+          185.83,
+          373.57,
+          21.25,
+          14.12
+        ],
+        [
+          399.98,
+          343.52,
+          116.72,
+          49.41
+        ]
+      ],
+      "film_num_candidates": 6,
+      "ggnn_num_candidates": 6,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          49.52384948730469,
+          163.17218017578125,
+          145.4572296142578,
+          315.052490234375
+        ],
+        "score": 0.7083937525749207,
+        "det_conf": 0.9057177901268005,
+        "suitability_prob": 0.7821351885795593,
+        "iou": 0.002809136131958705,
+        "hit": false,
+        "candidate_index": 0,
+        "yolo_class_id": 12,
+        "coco_category_id": 14
+      },
+      "ggnn_top1": {
+        "bbox": [
+          419.14447021484375,
+          342.8462219238281,
+          118.61236572265625,
+          60.34576416015625
+        ],
+        "score": 0.2725301682949066,
+        "det_conf": 0.7293241620063782,
+        "suitability_prob": 0.3736749589443207,
+        "iou": 0.5947458114098387,
+        "hit": true,
+        "candidate_index": 1,
+        "yolo_class_id": 13,
+        "coco_category_id": 15
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            49.52384948730469,
+            163.17218017578125,
+            145.4572296142578,
+            315.052490234375
+          ],
+          "score": 0.7083937525749207,
+          "det_conf": 0.9057177901268005,
+          "suitability_prob": 0.7821351885795593,
+          "iou": 0.002809136131958705,
+          "hit": false,
+          "candidate_index": 0,
+          "yolo_class_id": 12,
+          "coco_category_id": 14
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            419.14447021484375,
+            342.8462219238281,
+            118.61236572265625,
+            60.34576416015625
+          ],
+          "score": 0.4334374964237213,
+          "det_conf": 0.7293241620063782,
+          "suitability_prob": 0.5943002104759216,
+          "iou": 0.5947458114098387,
+          "hit": true,
+          "candidate_index": 1,
+          "yolo_class_id": 13,
+          "coco_category_id": 15
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            534.655029296875,
+            336.05694580078125,
+            105.0885009765625,
+            69.554931640625
+          ],
+          "score": 0.09000309556722641,
+          "det_conf": 0.2017907202243805,
+          "suitability_prob": 0.4460219740867615,
+          "iou": 0.2941264479586118,
+          "hit": false,
+          "candidate_index": 5,
+          "yolo_class_id": 13,
+          "coco_category_id": 15
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            419.14447021484375,
+            342.8462219238281,
+            118.61236572265625,
+            60.34576416015625
+          ],
+          "score": 0.2725301682949066,
+          "det_conf": 0.7293241620063782,
+          "suitability_prob": 0.3736749589443207,
+          "iou": 0.5947458114098387,
+          "hit": true,
+          "candidate_index": 1,
+          "yolo_class_id": 13,
+          "coco_category_id": 15
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            49.52384948730469,
+            163.17218017578125,
+            145.4572296142578,
+            315.052490234375
+          ],
+          "score": 0.10678572207689285,
+          "det_conf": 0.9057177901268005,
+          "suitability_prob": 0.1179017573595047,
+          "iou": 0.002809136131958705,
+          "hit": false,
+          "candidate_index": 0,
+          "yolo_class_id": 12,
+          "coco_category_id": 14
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            534.655029296875,
+            336.05694580078125,
+            105.0885009765625,
+            69.554931640625
+          ],
+          "score": 0.033753104507923126,
+          "det_conf": 0.2017907202243805,
+          "suitability_prob": 0.16726787388324738,
+          "iou": 0.2941264479586118,
+          "hit": false,
+          "candidate_index": 5,
+          "yolo_class_id": 13,
+          "coco_category_id": 15
+        }
+      ]
+    },
+    {
+      "example_id": "t09_img000000173371_both_miss",
+      "task_id": 9,
+      "task_prompt": "open a parcel",
+      "image_id": 173371,
+      "file_name": "COCO_val2014_000000173371.jpg",
+      "case_type": "both_miss",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 0.9428985118865967,
+      "image_rel_path": "t09_img000000173371_both_miss.png",
+      "image_sha256": "a01418655f038402a22a4a526f6051ebc0b79ed237dd529112d5e2a2a40b9235",
+      "image_size_bytes": 295204,
+      "image_width": 1132,
+      "image_height": 510,
+      "num_gt_preferred": 1,
+      "gt_preferred_bboxes": [
+        [
+          426.34,
+          9.63,
+          185.66,
+          152.65
+        ]
+      ],
+      "film_num_candidates": 11,
+      "ggnn_num_candidates": 11,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          30.302473068237305,
+          351.54486083984375,
+          49.88479804992676,
+          222.711669921875
+        ],
+        "score": 0.6928985118865967,
+        "det_conf": 0.9081665277481079,
+        "suitability_prob": 0.7629641890525818,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 0,
+        "yolo_class_id": 42,
+        "coco_category_id": 48
+      },
+      "ggnn_top1": {
+        "bbox": [
+          30.302473068237305,
+          351.54486083984375,
+          49.88479804992676,
+          222.711669921875
+        ],
+        "score": 0.5075876116752625,
+        "det_conf": 0.9081665277481079,
+        "suitability_prob": 0.5589146614074707,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 0,
+        "yolo_class_id": 42,
+        "coco_category_id": 48
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            30.302473068237305,
+            351.54486083984375,
+            49.88479804992676,
+            222.711669921875
+          ],
+          "score": 0.6928985118865967,
+          "det_conf": 0.9081665277481079,
+          "suitability_prob": 0.7629641890525818,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 0,
+          "yolo_class_id": 42,
+          "coco_category_id": 48
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            566.0352172851562,
+            393.9212646484375,
+            45.83905029296875,
+            216.9190673828125
+          ],
+          "score": 0.40165209770202637,
+          "det_conf": 0.7060222029685974,
+          "suitability_prob": 0.5688944458961487,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 4,
+          "yolo_class_id": 42,
+          "coco_category_id": 48
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            423.4095458984375,
+            7.322981834411621,
+            187.59429931640625,
+            155.18281650543213
+          ],
+          "score": 0.4012526869773865,
+          "det_conf": 0.7469906806945801,
+          "suitability_prob": 0.5371589064598083,
+          "iou": 0.9632805470593628,
+          "hit": true,
+          "candidate_index": 2,
+          "yolo_class_id": 42,
+          "coco_category_id": 48
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            30.302473068237305,
+            351.54486083984375,
+            49.88479804992676,
+            222.711669921875
+          ],
+          "score": 0.5075876116752625,
+          "det_conf": 0.9081665277481079,
+          "suitability_prob": 0.5589146614074707,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 0,
+          "yolo_class_id": 42,
+          "coco_category_id": 48
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            566.0352172851562,
+            393.9212646484375,
+            45.83905029296875,
+            216.9190673828125
+          ],
+          "score": 0.40935587882995605,
+          "det_conf": 0.7060222029685974,
+          "suitability_prob": 0.5798059701919556,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 4,
+          "yolo_class_id": 42,
+          "coco_category_id": 48
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            309.2437438964844,
+            0.0,
+            204.44943237304688,
+            84.94657897949219
+          ],
+          "score": 0.23968704044818878,
+          "det_conf": 0.6804609298706055,
+          "suitability_prob": 0.3522421717643738,
+          "iou": 0.16813921787457875,
+          "hit": false,
+          "candidate_index": 5,
+          "yolo_class_id": 42,
+          "coco_category_id": 48
+        }
+      ]
+    },
+    {
+      "example_id": "t10_img000000218988_negative_pair",
+      "task_id": 10,
+      "task_prompt": "serve wine",
+      "image_id": 218988,
+      "file_name": "COCO_val2014_000000218988.jpg",
+      "case_type": "negative_pair",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 0.9503365159034729,
+      "image_rel_path": "t10_img000000218988_negative_pair.png",
+      "image_sha256": "60de3237f84fced05354f2ad87ac5fed5c64592c92bb86863fcaa6396570faa1",
+      "image_size_bytes": 288975,
+      "image_width": 1492,
+      "image_height": 510,
+      "num_gt_preferred": 0,
+      "gt_preferred_bboxes": [],
+      "film_num_candidates": 1,
+      "ggnn_num_candidates": 1,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          87.66156005859375,
+          107.678955078125,
+          480.078857421875,
+          247.90060424804688
+        ],
+        "score": 4.139363962707421e-09,
+        "det_conf": 0.9538528919219971,
+        "suitability_prob": 4.339625103710887e-09,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 0,
+        "yolo_class_id": 68,
+        "coco_category_id": 78
+      },
+      "ggnn_top1": {
+        "bbox": [
+          87.66156005859375,
+          107.678955078125,
+          480.078857421875,
+          247.90060424804688
+        ],
+        "score": 0.9503365159034729,
+        "det_conf": 0.9538528919219971,
+        "suitability_prob": 0.9963135123252869,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 0,
+        "yolo_class_id": 68,
+        "coco_category_id": 78
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            87.66156005859375,
+            107.678955078125,
+            480.078857421875,
+            247.90060424804688
+          ],
+          "score": 4.139363962707421e-09,
+          "det_conf": 0.9538528919219971,
+          "suitability_prob": 4.339625103710887e-09,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 0,
+          "yolo_class_id": 68,
+          "coco_category_id": 78
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            87.66156005859375,
+            107.678955078125,
+            480.078857421875,
+            247.90060424804688
+          ],
+          "score": 0.9503365159034729,
+          "det_conf": 0.9538528919219971,
+          "suitability_prob": 0.9963135123252869,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 0,
+          "yolo_class_id": 68,
+          "coco_category_id": 78
+        }
+      ]
+    },
+    {
+      "example_id": "t11_img000000132415_both_hit",
+      "task_id": 11,
+      "task_prompt": "pour sugar",
+      "image_id": 132415,
+      "file_name": "COCO_val2014_000000132415.jpg",
+      "case_type": "both_hit",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 1.080064513720572,
+      "image_rel_path": "t11_img000000132415_both_hit.png",
+      "image_sha256": "e4be108854dfecd3d324668e3253381ed6f1fbbbf8181c6e34ab3f2c50242e30",
+      "image_size_bytes": 344064,
+      "image_width": 1561,
+      "image_height": 510,
+      "num_gt_preferred": 1,
+      "gt_preferred_bboxes": [
+        [
+          396.58,
+          233.37,
+          242.39,
+          79.28
+        ]
+      ],
+      "film_num_candidates": 5,
+      "ggnn_num_candidates": 5,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          398.6278991699219,
+          232.595703125,
+          241.07595825195312,
+          83.6114501953125
+        ],
+        "score": 0.7292706966400146,
+        "det_conf": 0.8662028312683105,
+        "suitability_prob": 0.8419167995452881,
+        "iou": 0.9377556995303796,
+        "hit": true,
+        "candidate_index": 0,
+        "yolo_class_id": 42,
+        "coco_category_id": 48
+      },
+      "ggnn_top1": {
+        "bbox": [
+          398.6278991699219,
+          232.595703125,
+          241.07595825195312,
+          83.6114501953125
+        ],
+        "score": 0.742160439491272,
+        "det_conf": 0.8662028312683105,
+        "suitability_prob": 0.8567975163459778,
+        "iou": 0.9377556995303796,
+        "hit": true,
+        "candidate_index": 0,
+        "yolo_class_id": 42,
+        "coco_category_id": 48
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            398.6278991699219,
+            232.595703125,
+            241.07595825195312,
+            83.6114501953125
+          ],
+          "score": 0.7292706966400146,
+          "det_conf": 0.8662028312683105,
+          "suitability_prob": 0.8419167995452881,
+          "iou": 0.9377556995303796,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 42,
+          "coco_category_id": 48
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            14.202880859375,
+            43.979766845703125,
+            624.3984375,
+            404.6099853515625
+          ],
+          "score": 0.027683062478899956,
+          "det_conf": 0.26281625032424927,
+          "suitability_prob": 0.1053323820233345,
+          "iou": 0.07593965445551984,
+          "hit": false,
+          "candidate_index": 4,
+          "yolo_class_id": 60,
+          "coco_category_id": 67
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            45.16400146484375,
+            62.927520751953125,
+            558.956298828125,
+            332.407470703125
+          ],
+          "score": 0.015467481687664986,
+          "det_conf": 0.3556175231933594,
+          "suitability_prob": 0.04349471256136894,
+          "iou": 0.08725834909662844,
+          "hit": false,
+          "candidate_index": 3,
+          "yolo_class_id": 53,
+          "coco_category_id": 59
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            398.6278991699219,
+            232.595703125,
+            241.07595825195312,
+            83.6114501953125
+          ],
+          "score": 0.742160439491272,
+          "det_conf": 0.8662028312683105,
+          "suitability_prob": 0.8567975163459778,
+          "iou": 0.9377556995303796,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 42,
+          "coco_category_id": 48
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            321.0938720703125,
+            71.50469970703125,
+            240.52618408203125,
+            187.279296875
+          ],
+          "score": 0.0003092915576416999,
+          "det_conf": 0.6537717580795288,
+          "suitability_prob": 0.0004730879736598581,
+          "iou": 0.06982640609546802,
+          "hit": false,
+          "candidate_index": 2,
+          "yolo_class_id": 53,
+          "coco_category_id": 59
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            14.202880859375,
+            43.979766845703125,
+            624.3984375,
+            404.6099853515625
+          ],
+          "score": 7.911011925898492e-05,
+          "det_conf": 0.26281625032424927,
+          "suitability_prob": 0.00030100924777798355,
+          "iou": 0.07593965445551984,
+          "hit": false,
+          "candidate_index": 4,
+          "yolo_class_id": 60,
+          "coco_category_id": 67
+        }
+      ]
+    },
+    {
+      "example_id": "t12_img000000208649_film_only_hit",
+      "task_id": 12,
+      "task_prompt": "smear butter",
+      "image_id": 208649,
+      "file_name": "COCO_val2014_000000208649.jpg",
+      "case_type": "film_only_hit",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 1.142637960612774,
+      "image_rel_path": "t12_img000000208649_film_only_hit.png",
+      "image_sha256": "924608c760152ac74861434a8763e013f9afb7a20d90256a0d5e69c7038d9125",
+      "image_size_bytes": 396731,
+      "image_width": 1492,
+      "image_height": 510,
+      "num_gt_preferred": 2,
+      "gt_preferred_bboxes": [
+        [
+          17.19,
+          197.98,
+          261.35,
+          282.02
+        ],
+        [
+          217.06,
+          45.19,
+          168.35,
+          25.1
+        ]
+      ],
+      "film_num_candidates": 8,
+      "ggnn_num_candidates": 8,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          4.3388671875,
+          162.11248779296875,
+          275.54150390625,
+          317.88140869140625
+        ],
+        "score": 0.6747019290924072,
+        "det_conf": 0.8618221282958984,
+        "suitability_prob": 0.7828783988952637,
+        "iou": 0.8414589827562216,
+        "hit": true,
+        "candidate_index": 0,
+        "yolo_class_id": 42,
+        "coco_category_id": 48
+      },
+      "ggnn_top1": {
+        "bbox": [
+          299.3204650878906,
+          0.11150360107421875,
+          139.02215576171875,
+          33.329437255859375
+        ],
+        "score": 0.11432358622550964,
+        "det_conf": 0.4803291857242584,
+        "suitability_prob": 0.23801091313362122,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 5,
+        "yolo_class_id": 45,
+        "coco_category_id": 51
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            4.3388671875,
+            162.11248779296875,
+            275.54150390625,
+            317.88140869140625
+          ],
+          "score": 0.6747019290924072,
+          "det_conf": 0.8618221282958984,
+          "suitability_prob": 0.7828783988952637,
+          "iou": 0.8414589827562216,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 42,
+          "coco_category_id": 48
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            299.3204650878906,
+            0.11150360107421875,
+            139.02215576171875,
+            33.329437255859375
+          ],
+          "score": 0.18488462269306183,
+          "det_conf": 0.4803291857242584,
+          "suitability_prob": 0.38491231203079224,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 5,
+          "yolo_class_id": 45,
+          "coco_category_id": 51
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            0.08013916015625,
+            0.0900115966796875,
+            159.37069702148438,
+            109.20793151855469
+          ],
+          "score": 0.028405463322997093,
+          "det_conf": 0.8153753876686096,
+          "suitability_prob": 0.034837283194065094,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 2,
+          "yolo_class_id": 45,
+          "coco_category_id": 51
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            299.3204650878906,
+            0.11150360107421875,
+            139.02215576171875,
+            33.329437255859375
+          ],
+          "score": 0.11432358622550964,
+          "det_conf": 0.4803291857242584,
+          "suitability_prob": 0.23801091313362122,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 5,
+          "yolo_class_id": 45,
+          "coco_category_id": 51
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            4.3388671875,
+            162.11248779296875,
+            275.54150390625,
+            317.88140869140625
+          ],
+          "score": 0.11187556385993958,
+          "det_conf": 0.8618221282958984,
+          "suitability_prob": 0.1298128217458725,
+          "iou": 0.8414589827562216,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 42,
+          "coco_category_id": 48
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            0.08013916015625,
+            0.0900115966796875,
+            159.37069702148438,
+            109.20793151855469
+          ],
+          "score": 0.01924511045217514,
+          "det_conf": 0.8153753876686096,
+          "suitability_prob": 0.023602761328220367,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 2,
+          "yolo_class_id": 45,
+          "coco_category_id": 51
+        }
+      ]
+    },
+    {
+      "example_id": "t13_img000000498100_ggnn_only_hit",
+      "task_id": 13,
+      "task_prompt": "extinguish fire",
+      "image_id": 498100,
+      "file_name": "COCO_val2014_000000498100.jpg",
+      "case_type": "ggnn_only_hit",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 0.6919316947460175,
+      "image_rel_path": "t13_img000000498100_ggnn_only_hit.png",
+      "image_sha256": "f0a4da76ea1a32f9dd1a6e8b34fcbd07d4f1ef2b4ad5ecacfaa19137c6769590",
+      "image_size_bytes": 215986,
+      "image_width": 1132,
+      "image_height": 510,
+      "num_gt_preferred": 1,
+      "gt_preferred_bboxes": [
+        [
+          7.19,
+          16.82,
+          510.56,
+          614.11
+        ]
+      ],
+      "film_num_candidates": 3,
+      "ggnn_num_candidates": 3,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          1.5291290283203125,
+          0.3982696533203125,
+          166.8775177001953,
+          181.41665649414062
+        ],
+        "score": 0.24682241678237915,
+        "det_conf": 0.4238329231739044,
+        "suitability_prob": 0.5823578238487244,
+        "iou": 0.08385472366380928,
+        "hit": false,
+        "candidate_index": 1,
+        "yolo_class_id": 75,
+        "coco_category_id": 86
+      },
+      "ggnn_top1": {
+        "bbox": [
+          7.63592529296875,
+          1.22314453125,
+          511.14447021484375,
+          600.2984619140625
+        ],
+        "score": 0.5363979339599609,
+        "det_conf": 0.9104949235916138,
+        "suitability_prob": 0.5891278386116028,
+        "iou": 0.9259574264737137,
+        "hit": true,
+        "candidate_index": 0,
+        "yolo_class_id": 75,
+        "coco_category_id": 86
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            1.5291290283203125,
+            0.3982696533203125,
+            166.8775177001953,
+            181.41665649414062
+          ],
+          "score": 0.24682241678237915,
+          "det_conf": 0.4238329231739044,
+          "suitability_prob": 0.5823578238487244,
+          "iou": 0.08385472366380928,
+          "hit": false,
+          "candidate_index": 1,
+          "yolo_class_id": 75,
+          "coco_category_id": 86
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            7.63592529296875,
+            1.22314453125,
+            511.14447021484375,
+            600.2984619140625
+          ],
+          "score": 0.20100855827331543,
+          "det_conf": 0.9104949235916138,
+          "suitability_prob": 0.22076845169067383,
+          "iou": 0.9259574264737137,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 75,
+          "coco_category_id": 86
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            430.73748779296875,
+            136.66302490234375,
+            93.26251220703125,
+            292.6380615234375
+          ],
+          "score": 0.08811448514461517,
+          "det_conf": 0.2132270783185959,
+          "suitability_prob": 0.4132424592971802,
+          "iou": 0.08074089003541617,
+          "hit": false,
+          "candidate_index": 2,
+          "yolo_class_id": 75,
+          "coco_category_id": 86
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            7.63592529296875,
+            1.22314453125,
+            511.14447021484375,
+            600.2984619140625
+          ],
+          "score": 0.5363979339599609,
+          "det_conf": 0.9104949235916138,
+          "suitability_prob": 0.5891278386116028,
+          "iou": 0.9259574264737137,
+          "hit": true,
+          "candidate_index": 0,
+          "yolo_class_id": 75,
+          "coco_category_id": 86
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            1.5291290283203125,
+            0.3982696533203125,
+            166.8775177001953,
+            181.41665649414062
+          ],
+          "score": 0.26808351278305054,
+          "det_conf": 0.4238329231739044,
+          "suitability_prob": 0.6325216889381409,
+          "iou": 0.08385472366380928,
+          "hit": false,
+          "candidate_index": 1,
+          "yolo_class_id": 75,
+          "coco_category_id": 86
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            430.73748779296875,
+            136.66302490234375,
+            93.26251220703125,
+            292.6380615234375
+          ],
+          "score": 0.05878633260726929,
+          "det_conf": 0.2132270783185959,
+          "suitability_prob": 0.2756982445716858,
+          "iou": 0.08074089003541617,
+          "hit": false,
+          "candidate_index": 2,
+          "yolo_class_id": 75,
+          "coco_category_id": 86
+        }
+      ]
+    },
+    {
+      "example_id": "t14_img000000141779_both_miss",
+      "task_id": 14,
+      "task_prompt": "pound a carpet",
+      "image_id": 141779,
+      "file_name": "COCO_val2014_000000141779.jpg",
+      "case_type": "both_miss",
+      "selection_phase": "phase1_task_coverage",
+      "selection_priority": 1.1935113072395325,
+      "image_rel_path": "t14_img000000141779_both_miss.png",
+      "image_sha256": "1b0cae6625b163b2dcdb4fac63733148e6a33435935da542defcb1c0775a1779",
+      "image_size_bytes": 352061,
+      "image_width": 1492,
+      "image_height": 510,
+      "num_gt_preferred": 1,
+      "gt_preferred_bboxes": [
+        [
+          367.88,
+          177.7,
+          74.26,
+          152.83
+        ]
+      ],
+      "film_num_candidates": 13,
+      "ggnn_num_candidates": 13,
+      "film_abstained": false,
+      "ggnn_abstained": false,
+      "film_top1": {
+        "bbox": [
+          451.35968017578125,
+          368.6856384277344,
+          188.4132080078125,
+          110.9520263671875
+        ],
+        "score": 0.9435113072395325,
+        "det_conf": 0.9510712027549744,
+        "suitability_prob": 0.9920511841773987,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 0,
+        "yolo_class_id": 37,
+        "coco_category_id": 42
+      },
+      "ggnn_top1": {
+        "bbox": [
+          451.35968017578125,
+          368.6856384277344,
+          188.4132080078125,
+          110.9520263671875
+        ],
+        "score": 0.9416813850402832,
+        "det_conf": 0.9510712027549744,
+        "suitability_prob": 0.9901270866394043,
+        "iou": 0.0,
+        "hit": false,
+        "candidate_index": 0,
+        "yolo_class_id": 37,
+        "coco_category_id": 42
+      },
+      "film_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            451.35968017578125,
+            368.6856384277344,
+            188.4132080078125,
+            110.9520263671875
+          ],
+          "score": 0.9435113072395325,
+          "det_conf": 0.9510712027549744,
+          "suitability_prob": 0.9920511841773987,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 0,
+          "yolo_class_id": 37,
+          "coco_category_id": 42
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            118.26449584960938,
+            152.36944580078125,
+            89.66293334960938,
+            190.26239013671875
+          ],
+          "score": 0.9212741851806641,
+          "det_conf": 0.9280592799186707,
+          "suitability_prob": 0.9926889538764954,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 1,
+          "yolo_class_id": 37,
+          "coco_category_id": 42
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            222.95245361328125,
+            160.89453125,
+            98.74542236328125,
+            175.98895263671875
+          ],
+          "score": 0.9020677804946899,
+          "det_conf": 0.9149007797241211,
+          "suitability_prob": 0.9859733581542969,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 2,
+          "yolo_class_id": 37,
+          "coco_category_id": 42
+        }
+      ],
+      "ggnn_displayed_candidates": [
+        {
+          "rank": 1,
+          "is_top1": true,
+          "bbox": [
+            451.35968017578125,
+            368.6856384277344,
+            188.4132080078125,
+            110.9520263671875
+          ],
+          "score": 0.9416813850402832,
+          "det_conf": 0.9510712027549744,
+          "suitability_prob": 0.9901270866394043,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 0,
+          "yolo_class_id": 37,
+          "coco_category_id": 42
+        },
+        {
+          "rank": 2,
+          "is_top1": false,
+          "bbox": [
+            118.26449584960938,
+            152.36944580078125,
+            89.66293334960938,
+            190.26239013671875
+          ],
+          "score": 0.9152899980545044,
+          "det_conf": 0.9280592799186707,
+          "suitability_prob": 0.9862408638000488,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 1,
+          "yolo_class_id": 37,
+          "coco_category_id": 42
+        },
+        {
+          "rank": 3,
+          "is_top1": false,
+          "bbox": [
+            222.95245361328125,
+            160.89453125,
+            98.74542236328125,
+            175.98895263671875
+          ],
+          "score": 0.8894474506378174,
+          "det_conf": 0.9149007797241211,
+          "suitability_prob": 0.972179114818573,
+          "iou": 0.0,
+          "hit": false,
+          "candidate_index": 2,
+          "yolo_class_id": 37,
+          "coco_category_id": 42
+        }
+      ]
+    }
+  ]
+}

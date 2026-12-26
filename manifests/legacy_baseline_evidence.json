@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "evidence_type": "distilled_legacy_film_ggnn_controlled_baseline_evidence",
-  "official_test_status": "pending_locked_execution",
+  "official_test_status": "completed_verified",
   "official_test_protocol_path": "manifests/official_test_protocol.json",
   "official_test_evaluated": false,
   "official_test_excluded": true,
@@ -733,5 +733,42 @@
     "convergence_claimed_from_3_epochs": false,
     "legacy_s1_film": "Lowest marginal E2->E3 gain: train mean loss fell (-0.024194) and cond_sel_acc rose (+0.004363), but det AP50 nearly flattened (+0.012307 -> +0.000746) and GT AP50 dipped slightly (-0.000866) under constant lr=1e-3; still not proven converged from 3 epochs alone.",
     "legacy_s1_ggnn": "Strongest case to extend training: E2->E3 dev gains accelerated (det AP50 +0.005378 -> +0.016624, det AP_COCO +0.005260 -> +0.008710, cond_sel_acc +0.006545 -> +0.022634, GT AP50 -0.010340 -> +0.021728), while gradient norms grew large (mean 1.67->3.02->3.34, max 219.75->338.50->579.63); clearly under-trained at 3 epochs and sensitive to unnormalized graph stability."
+  },
+  "official_test_evidence_path": "manifests/official_test_evidence.json",
+  "official_test_summary": {
+    "evidence_path": "manifests/official_test_evidence.json",
+    "evidence_sha256": "2c562aeb401182bafbe2ee848376dbb0084b013c80b5264334428ff38a084243",
+    "source_commit": "94959c5c1fdea9a1a7a29169b0a9c518b2391f60",
+    "unique_test_images": 9505,
+    "total_task_image_pairs": 12600,
+    "fit_dev_test_overlap_count": 0,
+    "retraining_performed": false,
+    "test_based_checkpoint_selection": false,
+    "threshold_tuning_performed": false,
+    "abstain_below": null,
+    "trained_on_split": "fit_subset_24243_images_not_full_official_train",
+    "parity_test_detector_passed": true,
+    "legacy_s1_film": {
+      "macro_ap50": 0.29691472017621123,
+      "macro_ap_coco": 0.2115462211657482,
+      "conditional_selection_accuracy": 0.7873159682899207,
+      "top1_success_positive": 0.5630973594686538,
+      "negative_false_selection_rate": 0.9947098179555003
+    },
+    "legacy_s1_ggnn": {
+      "macro_ap50": 0.26276591016222434,
+      "macro_ap_coco": 0.18141989153635144,
+      "conditional_selection_accuracy": 0.8022650056625141,
+      "top1_success_positive": 0.5737890814838814,
+      "negative_false_selection_rate": 0.9947098179555003
+    },
+    "oracle_diagnostic_reference": {
+      "macro_ap50": 0.5121647395849754,
+      "macro_ap_coco": 0.38512455364329173,
+      "preferred_proposal_image_recall": 0.7152114045034829,
+      "is_proven_mathematical_ap_upper_bound": false
+    },
+    "delta_ggnn_minus_film_ap50": -0.0341488100139869,
+    "delta_ggnn_minus_film_ap_coco": -0.030126329629396764
   }
 }

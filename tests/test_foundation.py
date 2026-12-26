@@ -1630,7 +1630,10 @@ class MigratedDataUtilsAndEvidenceRegressionTests(unittest.TestCase):
 
         raw = LEGACY_EVIDENCE_PATH.read_text(encoding="utf-8")
         ev = json.loads(raw, parse_constant=_reject)
-        self.assertEqual(ev["official_test_status"], "pending_locked_execution")
+        self.assertEqual(ev["official_test_status"], "completed_verified")
+        self.assertEqual(
+            ev["official_test_evidence_path"], "manifests/official_test_evidence.json"
+        )
         self.assertFalse(ev["official_test_evaluated"])
         self.assertTrue(ev["official_test_excluded"])
         self.assertEqual(
