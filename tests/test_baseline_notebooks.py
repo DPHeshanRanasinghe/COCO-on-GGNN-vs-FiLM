@@ -1,4 +1,5 @@
 import ast
+import hashlib
 import json
 import re
 import tempfile
@@ -58,9 +59,34 @@ def _load_and_validate_notebook(nb_path: Path):
                 raise AssertionError(
                     f"{nb_path.name} cell {idx} has non-null execution_count"
                 )
+            cell_id = cell.get("id", f"cell_{idx}")
             ast.parse(src)
+            # Full bytecode compilation catches scope/symtable errors (e.g. module-level nonlocal)
+            # that ast.parse() alone does not reject.
+            compile(src, f"{nb_path.name}:{cell_id}", "exec")
             code_cells.append(src)
     return raw_text, nb, "\n".join(code_cells)
+
+
+def _get_code_cell_source(nb_path: Path, cell_id: str) -> str:
+    nb = json.loads(nb_path.read_text(encoding="utf-8"), parse_constant=_reject_non_finite)
+    for cell in nb["cells"]:
+        if cell.get("cell_type") == "code" and cell.get("id") == cell_id:
+            return "".join(cell.get("source", []))
+    raise AssertionError(f"Code cell {cell_id!r} not found in {nb_path.name}")
+
+
+def _snapshot_tree(root: Path) -> dict[str, tuple[int, int, str]]:
+    snap: dict[str, tuple[int, int, str]] = {}
+    for fp in sorted(root.rglob("*")):
+        if fp.is_file():
+            st = fp.stat()
+            snap[fp.relative_to(root).as_posix()] = (
+                int(st.st_size),
+                int(st.st_mtime_ns),
+                hashlib.sha256(fp.read_bytes()).hexdigest(),
+            )
+    return snap
 
 
 def _subparser_option_strings(parser, subcommand: str) -> set[str]:
@@ -374,6 +400,161 @@ class BaselineNotebooksTests(unittest.TestCase):
             set(),
             msg=f"Notebook 04 uses unknown compare CLI flags: {nb_compare_flags - compare_opts}",
         )
+
+    def test_notebook_03_restore_prior_cache_cell_executes_all_three_scenarios(self):
+        cell_id = "stage3a-03b-restore-prior-cache"
+        src = _get_code_cell_source(NB03_PATH, cell_id)
+        self.assertNotIn("nonlocal ", src)
+        compiled = compile(src, f"{NB03_PATH.name}:{cell_id}", "exec")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_root = Path(tmpdir)
+            prior_dir = tmp_root / "prior_cache_dataset"
+            output_dir = tmp_root / "working_baseline_caches"
+            output_dir.mkdir(parents=True, exist_ok=True)
+
+            # (a) First session (no prior cache): PRIOR_CACHE_INPUT_DIR = ""
+            ns_first = {
+                "__name__": "__main__",
+                "PRIOR_CACHE_INPUT_DIR": "",
+                "PRIOR_CACHE_INPUT_PATH": None,
+                "OUTPUT_PATH": output_dir.resolve(),
+            }
+            exec(compiled, ns_first)
+            self.assertEqual(ns_first["restored_files"], 0)
+            self.assertEqual(ns_first["skipped_identical"], 0)
+            self.assertEqual(ns_first["restored_bytes"], 0)
+            self.assertEqual(list(output_dir.rglob("*")), [])
+
+            # (b) Restore from a populated prior cache directory
+            expected_payloads = {
+                "fit_gt_features/shards/shard_0000.pt": b"fake-fit-shard-bytes-0000",
+                "fit_gt_features/cache_manifest.json": b'{"cache_kind":"gt_crop_features_fit"}\n',
+                "fit_gt_features/shard_progress.json": b'{"completed_shards":{"0":{}}}\n',
+                "dev_yolo_candidates/cache_manifest.json": b'{"cache_kind":"dev_yolo_candidates"}\n',
+                "dev_detector_features/shards/shard_0000.pt": b"fake-det-shard-bytes-0000",
+                "parity_fit_gt.json": b'{"passed":true,"sampled_images":16}\n',
+                "cache_build_summary.json": b'{"all_parity_passed":true}\n',
+            }
+            for rel, content in expected_payloads.items():
+                fp = prior_dir / rel
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_bytes(content)
+            # Non-restorable top-level file must NOT be copied.
+            (prior_dir / "unrelated_notes.txt").write_bytes(b"do-not-copy")
+
+            src_before = _snapshot_tree(prior_dir)
+            expected_total_bytes = sum(len(v) for v in expected_payloads.values())
+
+            ns_restore = {
+                "__name__": "__main__",
+                "PRIOR_CACHE_INPUT_DIR": str(prior_dir),
+                "PRIOR_CACHE_INPUT_PATH": prior_dir.resolve(),
+                "OUTPUT_PATH": output_dir.resolve(),
+            }
+            exec(compiled, ns_restore)
+            self.assertEqual(ns_restore["restored_files"], len(expected_payloads))
+            self.assertEqual(ns_restore["skipped_identical"], 0)
+            self.assertEqual(ns_restore["restored_bytes"], expected_total_bytes)
+
+            for rel, content in expected_payloads.items():
+                dst_fp = output_dir / rel
+                self.assertTrue(dst_fp.is_file(), msg=f"Missing restored file {rel}")
+                self.assertEqual(dst_fp.read_bytes(), content)
+            self.assertFalse((output_dir / "unrelated_notes.txt").exists())
+            self.assertEqual(_snapshot_tree(prior_dir), src_before)
+
+            # (c) Repeat restore (idempotency): identical files skipped, destination & source unchanged
+            dst_before_repeat = _snapshot_tree(output_dir)
+            ns_repeat = {
+                "__name__": "__main__",
+                "PRIOR_CACHE_INPUT_DIR": str(prior_dir),
+                "PRIOR_CACHE_INPUT_PATH": prior_dir.resolve(),
+                "OUTPUT_PATH": output_dir.resolve(),
+            }
+            exec(compiled, ns_repeat)
+            self.assertEqual(ns_repeat["restored_files"], 0)
+            self.assertEqual(ns_repeat["skipped_identical"], len(expected_payloads))
+            self.assertEqual(ns_repeat["restored_bytes"], 0)
+            self.assertEqual(_snapshot_tree(output_dir), dst_before_repeat)
+            self.assertEqual(_snapshot_tree(prior_dir), src_before)
+
+    def test_notebook_04_restore_prior_training_cell_executes_all_three_scenarios(self):
+        cell_id = "stage3b-04b-restore-prior-training"
+        src = _get_code_cell_source(NB04_PATH, cell_id)
+        self.assertNotIn("nonlocal ", src)
+        compiled = compile(src, f"{NB04_PATH.name}:{cell_id}", "exec")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_root = Path(tmpdir)
+            prior_dir = tmp_root / "prior_train_dataset"
+            output_dir = tmp_root / "working_baseline_3epoch"
+            output_dir.mkdir(parents=True, exist_ok=True)
+
+            # (a) First session (no prior training outputs): PRIOR_TRAIN_OUTPUT_DIR = ""
+            ns_first = {
+                "__name__": "__main__",
+                "PRIOR_TRAIN_OUTPUT_DIR": "",
+                "PRIOR_TRAIN_OUTPUT_PATH": None,
+                "OUTPUT_PATH": output_dir.resolve(),
+            }
+            exec(compiled, ns_first)
+            self.assertEqual(ns_first["restored_files"], 0)
+            self.assertEqual(ns_first["skipped_identical"], 0)
+            self.assertEqual(ns_first["restored_bytes"], 0)
+            self.assertEqual(list(output_dir.rglob("*")), [])
+
+            # (b) Restore from a populated prior training output directory
+            expected_payloads = {
+                "legacy_s1_film/checkpoints/epoch_01.pt": b"fake-ckpt-epoch-1",
+                "legacy_s1_film/baseline_run_manifest.json": b'{"config_name":"legacy_s1_film"}\n',
+                "baseline_suite_manifest.json": b'{"configs_run":["legacy_s1_film"]}\n',
+            }
+            for rel, content in expected_payloads.items():
+                fp = prior_dir / rel
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_bytes(content)
+            # Runtime caches and zip archives must be skipped during restore.
+            (prior_dir / "runtime" / "hf_cache").mkdir(parents=True, exist_ok=True)
+            (prior_dir / "runtime" / "hf_cache" / "blob.bin").write_bytes(b"scratch-cache")
+            (prior_dir / "baseline_3epoch_results.zip").write_bytes(b"PK-fake-zip")
+
+            src_before = _snapshot_tree(prior_dir)
+            expected_total_bytes = sum(len(v) for v in expected_payloads.values())
+
+            ns_restore = {
+                "__name__": "__main__",
+                "PRIOR_TRAIN_OUTPUT_DIR": str(prior_dir),
+                "PRIOR_TRAIN_OUTPUT_PATH": prior_dir.resolve(),
+                "OUTPUT_PATH": output_dir.resolve(),
+            }
+            exec(compiled, ns_restore)
+            self.assertEqual(ns_restore["restored_files"], len(expected_payloads))
+            self.assertEqual(ns_restore["skipped_identical"], 0)
+            self.assertEqual(ns_restore["restored_bytes"], expected_total_bytes)
+
+            for rel, content in expected_payloads.items():
+                dst_fp = output_dir / rel
+                self.assertTrue(dst_fp.is_file(), msg=f"Missing restored file {rel}")
+                self.assertEqual(dst_fp.read_bytes(), content)
+            self.assertFalse((output_dir / "runtime" / "hf_cache" / "blob.bin").exists())
+            self.assertFalse((output_dir / "baseline_3epoch_results.zip").exists())
+            self.assertEqual(_snapshot_tree(prior_dir), src_before)
+
+            # (c) Repeat restore (idempotency): identical files skipped, destination & source unchanged
+            dst_before_repeat = _snapshot_tree(output_dir)
+            ns_repeat = {
+                "__name__": "__main__",
+                "PRIOR_TRAIN_OUTPUT_DIR": str(prior_dir),
+                "PRIOR_TRAIN_OUTPUT_PATH": prior_dir.resolve(),
+                "OUTPUT_PATH": output_dir.resolve(),
+            }
+            exec(compiled, ns_repeat)
+            self.assertEqual(ns_repeat["restored_files"], 0)
+            self.assertEqual(ns_repeat["skipped_identical"], len(expected_payloads))
+            self.assertEqual(ns_repeat["restored_bytes"], 0)
+            self.assertEqual(_snapshot_tree(output_dir), dst_before_repeat)
+            self.assertEqual(_snapshot_tree(prior_dir), src_before)
 
     def test_portable_bundle_includes_baseline_pipeline_files(self):
         with tempfile.TemporaryDirectory() as tmpdir:
