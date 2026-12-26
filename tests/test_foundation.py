@@ -2,6 +2,7 @@ import ast
 import copy
 import json
 import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -10,23 +11,36 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 import torch
 import torch.nn as nn
 
 from taskbench.bundle import build_portable_bundle
 from taskbench.checkpoints import (
     CHECKPOINT_FORMAT,
+    capture_rng_state,
     load_checkpoint,
     migrate_legacy_state_dict,
+    restore_rng_state,
     save_checkpoint,
 )
 from taskbench.config import (
     DEFAULT_RELEASE_MANIFEST,
+    ExperimentConfig,
     TASK_PROMPTS,
     DatasetPaths,
     config_to_contract,
     load_config,
     task_prompts_fingerprint,
+)
+from taskbench.data_utils import (
+    crop_box_xywh,
+    load_verified_grouped_split,
+)
+from taskbench.encoders import (
+    DeterministicStubEncoder,
+    assert_module_frozen,
+    compute_module_weights_sha256,
 )
 from taskbench.evaluation import (
     _to_json_list,
@@ -56,8 +70,35 @@ from taskbench.validate_data import compute_split_fingerprint, validate
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-REAL_FILM_CKPT = REPO_ROOT / "FiLM" / "Outputs" / "film_final.pth"
+SAVED_SPLIT_PATH = REPO_ROOT / "manifests" / "grouped_split_seed42.json"
+LEGACY_EVIDENCE_PATH = REPO_ROOT / "manifests" / "legacy_baseline_evidence.json"
 PREFLIGHT_NOTEBOOK = REPO_ROOT / "notebooks" / "00_kaggle_preflight.ipynb"
+
+
+def _make_variant_b_config() -> ExperimentConfig:
+    return ExperimentConfig(
+        name="variant_b_s1_film_retain_neg",
+        variant_kind="experimental_variant",
+        head_id="film_legacy",
+        score_semantics="prob_sigmoid_in_head",
+        internal_confidence=True,
+        external_confidence=True,
+        loss_type="bce",
+        retain_negative_pairs=True,
+    )
+
+
+def _make_variant_c_config() -> ExperimentConfig:
+    return ExperimentConfig(
+        name="variant_c_s1_film_ext_conf",
+        variant_kind="experimental_variant",
+        head_id="film_ext_conf",
+        score_semantics="logits_bce_with_logits",
+        internal_confidence=False,
+        external_confidence=True,
+        loss_type="bce_with_logits",
+        retain_negative_pairs=True,
+    )
 
 
 class _LegacyFiLMGeneratorRef(nn.Module):
@@ -275,7 +316,9 @@ class ImportSideEffectsTests(unittest.TestCase):
                 "import taskbench.manifest\n"
                 "import taskbench.bundle\n"
                 "import taskbench.encoders\n"
-                "import taskbench.smoke\n"
+                "import taskbench.data_utils\n"
+                "import taskbench.official_test_eval\n"
+                "import taskbench.visualize\n"
                 "forbidden = ['torch', 'open_clip', 'ultralytics', 'pycocotools']\n"
                 "loaded = [m for m in forbidden if m in sys.modules]\n"
                 "print(json.dumps({'loaded': loaded}))\n"
@@ -301,9 +344,15 @@ class ImportSideEffectsTests(unittest.TestCase):
 
 class ConfigAndPathsTests(unittest.TestCase):
     def test_shipped_experiment_configs_load_with_expected_semantics(self):
-        # Legacy combined variant config must be removed in favor of explicit A -> B -> C.
+        # Research ablation configs live on branch research/film-ggnn-ablation-bc, not clean baseline.
         self.assertFalse(
             (REPO_ROOT / "configs" / "variant_s1_film_ext_conf.json").exists()
+        )
+        self.assertFalse(
+            (REPO_ROOT / "configs" / "variant_b_s1_film_retain_neg.json").exists()
+        )
+        self.assertFalse(
+            (REPO_ROOT / "configs" / "variant_c_s1_film_ext_conf.json").exists()
         )
 
         cfg_a = load_config(REPO_ROOT / "configs" / "legacy_s1_film.json")
@@ -316,34 +365,12 @@ class ConfigAndPathsTests(unittest.TestCase):
         self.assertEqual(cfg_a.loss_type, "bce")
         self.assertFalse(cfg_a.retain_negative_pairs)
 
-        cfg_b = load_config(
-            REPO_ROOT / "configs" / "variant_b_s1_film_retain_neg.json"
-        )
-        self.assertEqual(cfg_b.variant_kind, "experimental_variant")
-        self.assertEqual(cfg_b.head_id, "film_legacy")
-        self.assertEqual(cfg_b.score_semantics, "prob_sigmoid_in_head")
-        self.assertTrue(cfg_b.internal_confidence)
-        self.assertTrue(cfg_b.external_confidence)
-        self.assertEqual(cfg_b.loss_type, "bce")
-        self.assertTrue(cfg_b.retain_negative_pairs)
-
-        cfg_c = load_config(
-            REPO_ROOT / "configs" / "variant_c_s1_film_ext_conf.json"
-        )
-        self.assertEqual(cfg_c.variant_kind, "experimental_variant")
-        self.assertEqual(cfg_c.head_id, "film_ext_conf")
-        self.assertEqual(cfg_c.score_semantics, "logits_bce_with_logits")
-        self.assertFalse(cfg_c.internal_confidence)
-        self.assertTrue(cfg_c.external_confidence)
-        self.assertEqual(cfg_c.loss_type, "bce_with_logits")
-        self.assertTrue(cfg_c.retain_negative_pairs)
-
-        # Exact one-factor diffs: A -> B changes ONLY retain_negative_pairs (+ metadata).
+        # Inline Variant B & C configs verify core one-factor config contract engine support.
+        cfg_b = _make_variant_b_config()
+        cfg_c = _make_variant_c_config()
         dict_a, dict_b, dict_c = cfg_a.to_dict(), cfg_b.to_dict(), cfg_c.to_dict()
         diff_ab = {k for k in dict_a if dict_a[k] != dict_b[k]}
         self.assertEqual(diff_ab, {"name", "variant_kind", "retain_negative_pairs"})
-
-        # Exact one-factor diffs: B -> C changes ONLY internal_confidence (+ head/loss formulation).
         diff_bc = {k for k in dict_b if dict_b[k] != dict_c[k]}
         self.assertEqual(
             diff_bc,
@@ -395,13 +422,11 @@ class ConfigAndPathsTests(unittest.TestCase):
         self.assertEqual(paths.test_images_dir, "/data/val2014")
         self.assertEqual(paths.release_manifest, DEFAULT_RELEASE_MANIFEST)
 
-    def test_task_prompts_fingerprint_matches_main_film_train_prompts(self):
-        legacy_prompts = _extract_legacy_task_prompts(REPO_ROOT / "FiLM" / "train.py")
-        self.assertEqual(len(legacy_prompts), 14)
-        self.assertEqual(TASK_PROMPTS, legacy_prompts)
+    def test_task_prompts_fingerprint_matches_canonical_coco_tasks_prompts(self):
+        self.assertEqual(len(TASK_PROMPTS), 14)
         self.assertEqual(
             task_prompts_fingerprint(TASK_PROMPTS),
-            task_prompts_fingerprint(legacy_prompts),
+            "a154a113877bcf92cd8e74f80e6d54dc833e0892bfdd16cec5cbbeceb66a9036",
         )
 
 
@@ -479,9 +504,7 @@ class ModelParityTests(unittest.TestCase):
 
     def test_variant_film_ext_conf_logits_single_sigmoid_and_no_internal_conf(self):
         torch.manual_seed(44)
-        cfg = load_config(
-            REPO_ROOT / "configs" / "variant_c_s1_film_ext_conf.json"
-        )
+        cfg = _make_variant_c_config()
         head = build_head(cfg)
         self.assertIsInstance(head, FiLMScorer)
         self.assertFalse(head.use_sigmoid)
@@ -513,12 +536,8 @@ class ModelParityTests(unittest.TestCase):
 
     def test_sigmoid_bce_vs_logits_bce_with_logits_numerical_parity(self):
         torch.manual_seed(123)
-        cfg_b = load_config(
-            REPO_ROOT / "configs" / "variant_b_s1_film_retain_neg.json"
-        )
-        cfg_c = load_config(
-            REPO_ROOT / "configs" / "variant_c_s1_film_ext_conf.json"
-        )
+        cfg_b = _make_variant_b_config()
+        cfg_c = _make_variant_c_config()
         head_prob = build_head(cfg_b)
         head_logits = build_head(cfg_c)
         head_logits.load_state_dict(head_prob.state_dict(), strict=True)
@@ -681,47 +700,56 @@ class CheckpointContractTests(unittest.TestCase):
         self.legacy_cfg = load_config(REPO_ROOT / "configs" / "legacy_s1_film.json")
         self.expected_contract = _make_sample_contract(self.legacy_cfg)
 
-    def test_real_legacy_checkpoint_rejected_by_default_and_gated_when_opted_in(self):
-        self.assertTrue(REAL_FILM_CKPT.is_file(), f"Missing {REAL_FILM_CKPT}")
-        model = build_head(self.legacy_cfg)
-        before = copy.deepcopy(model.state_dict())
+    def _write_raw_legacy_film_checkpoint(self, path: Path) -> Path:
+        torch.manual_seed(101)
+        ref = _LegacyFiLMScorerRef()
+        torch.save(ref.state_dict(), path)
+        return path
 
-        # Default load must reject metadata-free raw state_dict without mutating weights.
-        with self.assertRaises(ValueError):
-            load_checkpoint(REAL_FILM_CKPT, model, self.expected_contract)
-        for k, v in model.state_dict().items():
-            self.assertTrue(torch.equal(v, before[k]))
+    def test_raw_legacy_checkpoint_rejected_by_default_and_gated_when_opted_in(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            raw_ckpt = self._write_raw_legacy_film_checkpoint(
+                Path(tmpdir) / "film_final_raw.pth"
+            )
+            model = build_head(self.legacy_cfg)
+            before = copy.deepcopy(model.state_dict())
 
-        # Opt-in with shape-compatible but semantically drifted contract must fail.
-        for field, bad_val in (
-            ("encoder_model", "MobileCLIP2-S0"),
-            ("score_semantics", "logits_bce_with_logits"),
-            ("internal_confidence", False),
-        ):
-            drifted = {**self.expected_contract, field: bad_val}
+            # Default load must reject metadata-free raw state_dict without mutating weights.
             with self.assertRaises(ValueError):
-                load_checkpoint(
-                    REAL_FILM_CKPT,
-                    model,
-                    self.expected_contract,
-                    allow_legacy_raw=True,
-                    legacy_declared_contract=drifted,
-                )
+                load_checkpoint(raw_ckpt, model, self.expected_contract)
             for k, v in model.state_dict().items():
                 self.assertTrue(torch.equal(v, before[k]))
 
-        # Matching declared contract loads cleanly.
-        meta = load_checkpoint(
-            REAL_FILM_CKPT,
-            model,
-            self.expected_contract,
-            allow_legacy_raw=True,
-            legacy_declared_contract=self.expected_contract,
-        )
-        self.assertTrue(meta["loaded_legacy_raw"])
-        raw_sd = torch.load(REAL_FILM_CKPT, map_location="cpu", weights_only=True)
-        for k, v in raw_sd.items():
-            self.assertTrue(torch.equal(model.state_dict()[k], v))
+            # Opt-in with shape-compatible but semantically drifted contract must fail.
+            for field, bad_val in (
+                ("encoder_model", "MobileCLIP2-S0"),
+                ("score_semantics", "logits_bce_with_logits"),
+                ("internal_confidence", False),
+            ):
+                drifted = {**self.expected_contract, field: bad_val}
+                with self.assertRaises(ValueError):
+                    load_checkpoint(
+                        raw_ckpt,
+                        model,
+                        self.expected_contract,
+                        allow_legacy_raw=True,
+                        legacy_declared_contract=drifted,
+                    )
+                for k, v in model.state_dict().items():
+                    self.assertTrue(torch.equal(v, before[k]))
+
+            # Matching declared contract loads cleanly.
+            meta = load_checkpoint(
+                raw_ckpt,
+                model,
+                self.expected_contract,
+                allow_legacy_raw=True,
+                legacy_declared_contract=self.expected_contract,
+            )
+            self.assertTrue(meta["loaded_legacy_raw"])
+            raw_sd = torch.load(raw_ckpt, map_location="cpu", weights_only=True)
+            for k, v in raw_sd.items():
+                self.assertTrue(torch.equal(model.state_dict()[k], v))
 
     def test_structured_roundtrip_and_drift_rejection_without_mutation(self):
         torch.manual_seed(7)
@@ -775,18 +803,21 @@ class CheckpointContractTests(unittest.TestCase):
                     self.assertTrue(torch.equal(v, before[k]))
 
     def test_migrate_legacy_state_dict_preserves_original_file_byte_for_byte(self):
-        sha_before = sha256_file(REAL_FILM_CKPT)
         with tempfile.TemporaryDirectory() as tmpdir:
+            raw_ckpt = self._write_raw_legacy_film_checkpoint(
+                Path(tmpdir) / "film_final_raw.pth"
+            )
+            sha_before = sha256_file(raw_ckpt)
             dst = Path(tmpdir) / "film_final_migrated.pt"
             out = migrate_legacy_state_dict(
-                REAL_FILM_CKPT,
+                raw_ckpt,
                 dst,
                 self.expected_contract,
                 extra={"note": "historical_reported_migration_test"},
             )
             self.assertEqual(out, dst)
             self.assertTrue(dst.is_file())
-            self.assertEqual(sha256_file(REAL_FILM_CKPT), sha_before)
+            self.assertEqual(sha256_file(raw_ckpt), sha_before)
 
             # Migrated file loads via default allow_legacy_raw=False.
             model = build_head(self.legacy_cfg)
@@ -1335,18 +1366,27 @@ class ManifestAndPreflightNotebookTests(unittest.TestCase):
             with zipfile.ZipFile(bundle_zip, "r") as zf:
                 names = set(zf.namelist())
                 self.assertIn(BUNDLE_PROVENANCE_FILENAME, names)
-                for omitted in (
+                for req in (
+                    "README.md",
+                    "docs/PROTOCOL.md",
+                    "docs/GALLERY.md",
                     "FiLM/Notebook.ipynb",
                     "GGNN/Notebook.ipynb",
-                    "FiLM/Outputs/film_epoch1.pth",
-                    "FiLM/Outputs/film_epoch2.pth",
-                    "FiLM/Outputs/film_epoch3.pth",
+                    "FiLM/Outputs/results_film.json",
+                    "GGNN/Outputs/results_v2.json",
+                    "manifests/grouped_split_seed42.json",
+                    "manifests/legacy_baseline_evidence.json",
+                    "manifests/official_test_protocol.json",
+                    "taskbench/data_utils.py",
+                    "taskbench/official_test_eval.py",
+                    "taskbench/visualize.py",
                 ):
-                    self.assertNotIn(omitted, names)
+                    self.assertIn(req, names, msg=f"Missing required bundle entry: {req}")
+                self.assertFalse(any(n.endswith((".pt", ".pth", ".zip")) for n in names))
                 self.assertFalse(any(".git/" in n or "__pycache__/" in n for n in names))
                 zf.extractall(extract_dir)
 
-            # Verify embedded BUNDLE_PROVENANCE.json matches extracted files & excluded artifacts.
+            # Verify embedded BUNDLE_PROVENANCE.json matches extracted files.
             prov_path = extract_dir / BUNDLE_PROVENANCE_FILENAME
             prov = json.loads(prov_path.read_text(encoding="utf-8"))
             self.assertEqual(prov["git"]["commit_sha"], repo_git["commit_sha"])
@@ -1355,17 +1395,6 @@ class ManifestAndPreflightNotebookTests(unittest.TestCase):
                 self.assertTrue(fp.is_file(), msg=f"Missing extracted file {entry['path']}")
                 self.assertEqual(fp.stat().st_size, entry["size_bytes"])
                 self.assertEqual(sha256_file(fp), entry["sha256"])
-
-            excluded_paths = {e["path"] for e in prov["excluded_historical_artifacts"]}
-            for omitted in (
-                "FiLM/Notebook.ipynb",
-                "GGNN/Notebook.ipynb",
-                "FiLM/Outputs/film_epoch1.pth",
-                "FiLM/Outputs/film_epoch2.pth",
-                "FiLM/Outputs/film_epoch3.pth",
-            ):
-                if (REPO_ROOT / omitted).is_file():
-                    self.assertIn(omitted, excluded_paths)
 
             # Extracted dir has NO .git directory -> collect_git_state must use BUNDLE_PROVENANCE.json.
             self.assertFalse((extract_dir / ".git").exists())
@@ -1441,6 +1470,187 @@ class ManifestAndPreflightNotebookTests(unittest.TestCase):
                 raw_text.lower(),
                 msg=f"Notebook must not contain hardcoded slug/token: {forbidden}",
             )
+
+
+class MigratedDataUtilsAndEvidenceRegressionTests(unittest.TestCase):
+    """Correctness regression tests preserved from removed smoke suites (Requirement 2)."""
+
+    def test_crop_box_xywh_explicit_policy_never_substitutes_whole_image(self):
+        img = Image.new("RGB", (400, 420), color=(10, 20, 30))
+        for x in range(10, 41):
+            for y in range(20, 61):
+                img.putpixel((x, y), (200, 150, 100))
+
+        # Valid box crops exact floor/ceil pixels (NOT whole image).
+        crop, skip = crop_box_xywh(
+            img, [10.2, 20.4, 30.5, 40.3], category_id=1, task_id=1, image_id=1
+        )
+        self.assertIsNone(skip)
+        self.assertIsNotNone(crop)
+        self.assertEqual(crop.size, (31, 41))
+        self.assertEqual(crop.getpixel((5, 5)), (200, 150, 100))
+
+        # Degenerate non-preferred box returns (None, skip_record) — NEVER whole image!
+        crop_deg, skip_deg = crop_box_xywh(
+            img,
+            [296.65, 388.33, 1.03, 0.0],
+            category_id=0,
+            task_id=8,
+            image_id=200365,
+            annotation_id=918,
+        )
+        self.assertIsNone(crop_deg)
+        self.assertIsNotNone(skip_deg)
+        self.assertEqual(skip_deg["reason"], "non_positive_bbox_dimensions")
+        self.assertEqual(skip_deg["annotation_id"], 918)
+
+        # Degenerate preferred box MUST hard-fail with ValueError.
+        with self.assertRaises(ValueError):
+            crop_box_xywh(img, [296.65, 388.33, 1.03, 0.0], category_id=1)
+        with self.assertRaises(ValueError):
+            crop_box_xywh(img, [500.0, 500.0, 20.0, 20.0], category_id=1)
+
+    def test_load_verified_grouped_split_integrity_and_tamper_rejection(self):
+        split = load_verified_grouped_split(SAVED_SPLIT_PATH)
+        self.assertEqual(
+            split["split_fingerprint"],
+            "e5648f4c2bc934b8aae48aa332ca4915bcf3dcf9e50bfb4b600425233ebe89cc",
+        )
+        self.assertEqual(len(split["fit_image_ids"]), 24243)
+        self.assertEqual(len(split["dev_image_ids"]), 6061)
+        self.assertEqual(
+            split["train_only_policy"]["drawn_from"], "official_train_only"
+        )
+        self.assertTrue(split["train_only_policy"]["official_test_excluded"])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            valid = {
+                "seed": 42,
+                "fraction": 0.2,
+                "dataset_fingerprint": "a" * 64,
+                "split_fingerprint": compute_split_fingerprint([1, 2], [3, 4]),
+                "train_only_policy": {
+                    "drawn_from": "official_train_only",
+                    "official_test_excluded": True,
+                    "fit_dev_disjoint": True,
+                    "test_overlap_count": 0,
+                },
+                "fit_image_ids": [1, 2],
+                "dev_image_ids": [3, 4],
+            }
+
+            bad_fp = dict(valid, split_fingerprint="0" * 64)
+            p_bad_fp = tmp / "bad_fp.json"
+            p_bad_fp.write_text(json.dumps(bad_fp), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_verified_grouped_split(p_bad_fp)
+
+            overlap = dict(
+                valid,
+                fit_image_ids=[1, 2, 3],
+                dev_image_ids=[3, 4],
+                split_fingerprint=compute_split_fingerprint([1, 2, 3], [3, 4]),
+            )
+            p_overlap = tmp / "overlap.json"
+            p_overlap.write_text(json.dumps(overlap), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_verified_grouped_split(p_overlap)
+
+            not_excluded = copy.deepcopy(valid)
+            not_excluded["train_only_policy"]["official_test_excluded"] = False
+            p_test = tmp / "not_excluded.json"
+            p_test.write_text(json.dumps(not_excluded), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_verified_grouped_split(p_test)
+
+    def test_rng_state_roundtrip_via_weights_only_checkpoint(self):
+        cfg = load_config(REPO_ROOT / "configs" / "legacy_s1_film.json")
+        model = build_head(cfg)
+        contract = config_to_contract(
+            cfg, encoder_weights_sha256="a" * 64, dataset_fingerprint="b" * 64
+        )
+        random.seed(99)
+        np.random.seed(99)
+        torch.manual_seed(99)
+        _ = random.random(), np.random.rand(3), torch.randn(3)
+
+        rng_state = capture_rng_state()
+        expected_py = [random.random() for _ in range(5)]
+        expected_np = np.random.rand(5).tolist()
+        expected_torch = torch.randn(5)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ckpt = Path(tmpdir) / "rng_ckpt.pt"
+            save_checkpoint(
+                ckpt,
+                model,
+                contract,
+                epoch=1,
+                global_step=50,
+                rng_state=rng_state,
+                sample_cursor=50,
+            )
+            random.seed(12345)
+            np.random.seed(12345)
+            torch.manual_seed(12345)
+
+            loaded = load_checkpoint(ckpt, build_head(cfg), contract)
+            self.assertEqual(loaded["sample_cursor"], 50)
+            restore_rng_state(loaded["rng_state"])
+
+            self.assertEqual([random.random() for _ in range(5)], expected_py)
+            self.assertEqual(np.random.rand(5).tolist(), expected_np)
+            self.assertTrue(torch.equal(torch.randn(5), expected_torch))
+
+    def test_stub_encoder_immutability_and_frozen_guard(self):
+        enc = DeterministicStubEncoder(feature_dim=512, device="cpu", seed=7)
+        assert_module_frozen(enc.module)
+        h_before = compute_module_weights_sha256(enc.module)
+        self.assertEqual(h_before, enc.weights_sha256)
+
+        empty = enc.encode_crops([])
+        self.assertEqual(tuple(empty.shape), (0, 512))
+
+        im_a = Image.new("RGB", (32, 32), color=(255, 0, 0))
+        im_b = Image.new("RGB", (32, 32), color=(0, 0, 255))
+        feats = enc.encode_crops([im_a, im_b])
+        self.assertEqual(tuple(feats.shape), (2, 512))
+        self.assertFalse(torch.allclose(feats[0], feats[1]))
+        self.assertEqual(compute_module_weights_sha256(enc.module), h_before)
+
+        first_param = next(enc.module.parameters())
+        first_param.requires_grad = True
+        with self.assertRaises(RuntimeError):
+            assert_module_frozen(enc.module)
+
+    def test_distilled_legacy_baseline_evidence_integrity(self):
+        def _reject(tok: str):
+            raise ValueError(f"Forbidden JSON constant: {tok}")
+
+        raw = LEGACY_EVIDENCE_PATH.read_text(encoding="utf-8")
+        ev = json.loads(raw, parse_constant=_reject)
+        self.assertEqual(ev["official_test_status"], "pending_locked_execution")
+        self.assertFalse(ev["official_test_evaluated"])
+        self.assertTrue(ev["official_test_excluded"])
+        self.assertEqual(
+            ev["trained_on_split"], "fit_subset_24243_images_not_full_official_train"
+        )
+        self.assertEqual(
+            ev["supported_task_interface"], "14_coco_tasks_benchmark_prompts_only"
+        )
+        self.assertEqual(ev["split_file_sha256"], sha256_file(SAVED_SPLIT_PATH))
+        self.assertEqual(set(ev["models"].keys()), {"legacy_s1_film", "legacy_s1_ggnn"})
+        self.assertEqual(
+            ev["models"]["legacy_s1_film"]["best_dev_checkpoint"]["sha256"],
+            "db625f023f69ff45bbecd414a538fed2a152ec8e3b6e399eefd791e1b970c1f0",
+        )
+        self.assertEqual(
+            ev["models"]["legacy_s1_ggnn"]["best_dev_checkpoint"]["sha256"],
+            "7e1f236bece2e6024afc29c4e68779dae34e3d61f3c516a3186e69fb7cb893ec",
+        )
+        for bad in ("dpheshanranasinghe", "yashfinulhoque", "sasithinduwara", "d:\\"):
+            self.assertNotIn(bad, raw.lower())
 
 
 if __name__ == "__main__":

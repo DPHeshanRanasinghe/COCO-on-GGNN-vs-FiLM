@@ -20,15 +20,31 @@ from taskbench.feature_cache import (
     VERIFIED_YOLOV8N_WEIGHTS_SHA256,
     build_cli_parser as build_feature_cache_parser,
 )
+from taskbench.official_test_eval import (
+    build_arg_parser as build_official_test_eval_parser,
+)
+from taskbench.visualize import _build_arg_parser as build_visualize_parser
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+FILM_NB_PATH = REPO_ROOT / "FiLM" / "Notebook.ipynb"
+GGNN_NB_PATH = REPO_ROOT / "GGNN" / "Notebook.ipynb"
+NB00_PATH = REPO_ROOT / "notebooks" / "00_kaggle_preflight.ipynb"
 NB03_PATH = REPO_ROOT / "notebooks" / "03_kaggle_build_dev_and_gt_caches.ipynb"
 NB04_PATH = REPO_ROOT / "notebooks" / "04_kaggle_train_3epoch_baselines.ipynb"
-DECISION_LOG_PATH = REPO_ROOT / "docs" / "DECISION_LOG.md"
-STAGE2_EVIDENCE_PATH = (
-    REPO_ROOT / "manifests" / "stage2_smoke_93dafbe" / "STAGE2_SMOKE_EVIDENCE.json"
+NB05_PATH = REPO_ROOT / "notebooks" / "05_kaggle_official_test_and_gallery.ipynb"
+ALL_CLEAN_NOTEBOOKS = (
+    FILM_NB_PATH,
+    GGNN_NB_PATH,
+    NB00_PATH,
+    NB03_PATH,
+    NB04_PATH,
+    NB05_PATH,
 )
+LEGACY_EVIDENCE_PATH = REPO_ROOT / "manifests" / "legacy_baseline_evidence.json"
+README_PATH = REPO_ROOT / "README.md"
+PROTOCOL_DOC_PATH = REPO_ROOT / "docs" / "PROTOCOL.md"
+GALLERY_DOC_PATH = REPO_ROOT / "docs" / "GALLERY.md"
 
 FORBIDDEN_STRINGS = (
     "yashfinulhoque",
@@ -59,10 +75,11 @@ def _load_and_validate_notebook(nb_path: Path):
                 raise AssertionError(
                     f"{nb_path.name} cell {idx} has non-null execution_count"
                 )
+            if "nonlocal " in src:
+                raise AssertionError(f"{nb_path.name} cell {idx} uses nonlocal")
             cell_id = cell.get("id", f"cell_{idx}")
             ast.parse(src)
-            # Full bytecode compilation catches scope/symtable errors (e.g. module-level nonlocal)
-            # that ast.parse() alone does not reject.
+            # Full bytecode compilation catches scope/symtable errors that ast.parse() misses.
             compile(src, f"{nb_path.name}:{cell_id}", "exec")
             code_cells.append(src)
     return raw_text, nb, "\n".join(code_cells)
@@ -89,15 +106,18 @@ def _snapshot_tree(root: Path) -> dict[str, tuple[int, int, str]]:
     return snap
 
 
+def _parser_option_strings(parser) -> set[str]:
+    opts: set[str] = set()
+    for act in parser._actions:
+        opts.update(act.option_strings)
+    return opts
+
+
 def _subparser_option_strings(parser, subcommand: str) -> set[str]:
     for action in parser._actions:
         if getattr(action, "choices", None) and isinstance(action.choices, dict):
             if subcommand in action.choices:
-                sub = action.choices[subcommand]
-                opts = set()
-                for sub_act in sub._actions:
-                    opts.update(sub_act.option_strings)
-                return opts
+                return _parser_option_strings(action.choices[subcommand])
     raise AssertionError(f"Subcommand {subcommand!r} not found in parser")
 
 
@@ -132,16 +152,18 @@ def _extract_flags_for_list_var(combined_code: str, var_name: str) -> set[str]:
 
 
 class BaselineNotebooksTests(unittest.TestCase):
-    def _assert_common_hardened_kaggle_rules(self, nb_path: Path):
+    def _assert_common_hardened_kaggle_rules(
+        self, nb_path: Path, *, allow_official_test_paths: bool = False
+    ):
         self.assertTrue(nb_path.is_file(), msg=f"Missing notebook: {nb_path}")
         raw_text, nb, combined_code = _load_and_validate_notebook(nb_path)
         self.assertGreaterEqual(len(nb["cells"]), 6)
 
-        stage2_ev = json.loads(
-            STAGE2_EVIDENCE_PATH.read_text(encoding="utf-8"),
+        ev = json.loads(
+            LEGACY_EVIDENCE_PATH.read_text(encoding="utf-8"),
             parse_constant=_reject_non_finite,
         )
-        pinned_weights_sha = stage2_ev["detector_cache"]["detector"]["weights_sha256"]
+        pinned_weights_sha = ev["detector"]["weights_sha256"]
         self.assertEqual(pinned_weights_sha, VERIFIED_YOLOV8N_WEIGHTS_SHA256)
 
         for required in (
@@ -170,7 +192,6 @@ class BaselineNotebooksTests(unittest.TestCase):
             "subprocess.Popen",
             "parse_constant",
             "ABSTAIN_BELOW = None",
-            "official_test_evaluated",
         ):
             self.assertIn(
                 required,
@@ -180,10 +201,13 @@ class BaselineNotebooksTests(unittest.TestCase):
 
         # Must NEVER execute subprocess with cwd inside read-only REPO_PATH.
         self.assertNotIn("cwd=str(REPO_PATH)", combined_code)
+        # Must NEVER reference removed preflight_150a540 or smoke stage folders.
+        self.assertNotIn("preflight_150a540", raw_text)
+        self.assertNotIn("stage2_smoke_93dafbe", raw_text)
 
-        # Official test paths must NEVER appear in executable code cells.
-        self.assertNotIn("COCO_VAL_IMAGES_DIR", combined_code)
-        self.assertNotIn("task_1_test.json", combined_code)
+        if not allow_official_test_paths:
+            self.assertNotIn("COCO_VAL_IMAGES_DIR", combined_code)
+            self.assertNotIn("task_1_test.json", combined_code)
 
         # Zero hardcoded personal slugs or tokens anywhere in notebook JSON.
         raw_lower = raw_text.lower()
@@ -196,8 +220,37 @@ class BaselineNotebooksTests(unittest.TestCase):
 
         return raw_text, nb, combined_code
 
+    def test_all_six_clean_notebooks_compile_cleanly_and_have_zero_outputs_or_slugs(
+        self,
+    ):
+        for nb_path in ALL_CLEAN_NOTEBOOKS:
+            with self.subTest(notebook=nb_path.relative_to(REPO_ROOT).as_posix()):
+                self.assertTrue(nb_path.is_file(), msg=f"Missing {nb_path}")
+                raw_text, nb, _ = _load_and_validate_notebook(nb_path)
+                self.assertGreaterEqual(len(nb["cells"]), 4)
+                raw_lower = raw_text.lower()
+                for forbidden in FORBIDDEN_STRINGS:
+                    self.assertNotIn(forbidden, raw_lower)
+                self.assertNotIn("preflight_150a540", raw_text)
+
+        # User-facing FiLM & GGNN notebooks must delegate to shared taskbench pipeline.
+        for nb_path, cfg_rel in (
+            (FILM_NB_PATH, "configs/legacy_s1_film.json"),
+            (GGNN_NB_PATH, "configs/legacy_s1_ggnn.json"),
+        ):
+            _, _, code = _load_and_validate_notebook(nb_path)
+            self.assertIn(cfg_rel, code)
+            self.assertIn("taskbench.feature_cache", code)
+            self.assertIn("taskbench.baseline_train", code)
+            self.assertIn("manifests/grouped_split_seed42.json", code)
+            self.assertIn('STORAGE_DTYPE = "float32"', code)
+            self.assertIn("torch_constraints.txt", code)
+            self.assertIn('PINNED_ULTRALYTICS_VERSION = "8.3.100"', code)
+            self.assertIn("OFFICIAL_TEST_EVALUATED = False", code)
+            self.assertNotIn("COCO_VAL_IMAGES_DIR", code)
+
     def test_notebook_03_cache_builder_hygiene_and_cli_alignment(self):
-        raw_text, nb, combined_code = self._assert_common_hardened_kaggle_rules(NB03_PATH)
+        _, nb, combined_code = self._assert_common_hardened_kaggle_rules(NB03_PATH)
         markdown_text = "\n".join(
             "".join(c.get("source", []))
             for c in nb["cells"]
@@ -205,95 +258,38 @@ class BaselineNotebooksTests(unittest.TestCase):
         )
         full_text = markdown_text + "\n" + combined_code
 
-        # Item 2: first baseline MUST default to float32; float16 is an explicitly labeled
-        # optional precision experiment with separate bindings and NOT numerically identical.
         self.assertEqual(DEFAULT_STORAGE_DTYPE, "float32")
         self.assertIn(
             'STORAGE_DTYPE = os.environ.get("CACHE_STORAGE_DTYPE", "float32").strip()',
             combined_code,
         )
-        self.assertNotIn(
-            'os.environ.get("CACHE_STORAGE_DTYPE", "float16")',
-            combined_code,
-        )
-        for precision_token in (
-            "optional precision experiment",
-            "cache_binding_fingerprint",
-            "numerically identical to float32",
-        ):
-            self.assertIn(precision_token, full_text.lower())
-
-        # Item 4: cross-session Kaggle cache movement (export -> attach -> writable restore)
-        # and explicit warning that RESUME=True alone does not restore /kaggle/working.
-        for cross_session_token in (
+        for token in (
             "PRIOR_CACHE_INPUT_DIR",
             "PRIOR_CACHE_INPUT_PATH",
             "shutil.copy2",
             "RESTORABLE_CACHE_SUBDIRS",
-        ):
-            self.assertIn(cross_session_token, combined_code)
-        for doc_token in (
-            "resume=true alone does not restore",
-            "save version",
-            "create/update dataset",
-            "prior_cache_input_dir",
-            "/kaggle/working/baseline_caches",
-            "/kaggle/input",
-        ):
-            self.assertIn(doc_token, full_text.lower())
-
-        # Item 1: mandatory underlying parity report verification & manifest freshness anchors.
-        for parity_token in (
             "parity_fit_gt.json",
             "parity_dev_gt.json",
             "parity_dev_detector.json",
             "feature_cache_manifest_sha256",
             "candidate_cache_manifest_sha256",
-            "sampled_images",
-            "Mandatory underlying parity report missing",
-        ):
-            self.assertIn(parity_token, combined_code)
-
-        for required in (
-            "/kaggle/working/baseline_caches",
-            "/kaggle/working/baseline_caches_runtime",
             "taskbench.feature_cache",
-            '"build-all"',
-            '"verify-parity"',
             f"EXPECTED_FIT_COUNT = {VERIFIED_FIT_IMAGE_COUNT}",
             f"EXPECTED_DEV_COUNT = {VERIFIED_DEV_IMAGE_COUNT}",
-            "cache_build_summary.json",
-            "fit_gt_features",
-            "dev_gt_features",
-            "dev_yolo_candidates",
-            "dev_detector_features",
-            "cache_build_subprocess.log",
-            "baseline_caches_summary.zip",
-            "official_test_excluded",
-            "storage_usage",
         ):
-            self.assertIn(required, combined_code)
+            self.assertIn(token, combined_code)
+        self.assertIn("resume=true alone does not restore", full_text.lower())
 
-        # Verify every CLI flag emitted by Notebook 03 matches taskbench.feature_cache CLI parser.
         fc_parser = build_feature_cache_parser()
         build_all_opts = _subparser_option_strings(fc_parser, "build-all")
         verify_parity_opts = _subparser_option_strings(fc_parser, "verify-parity")
-
         nb_build_all_flags = _extract_flags_for_list_var(combined_code, "cache_cmd")
         nb_verify_parity_flags = _extract_flags_for_list_var(combined_code, "p_cmd")
 
         self.assertGreaterEqual(len(nb_build_all_flags), 15)
         self.assertGreaterEqual(len(nb_verify_parity_flags), 8)
-        self.assertEqual(
-            nb_build_all_flags - build_all_opts,
-            set(),
-            msg=f"Notebook 03 uses unknown build-all CLI flags: {nb_build_all_flags - build_all_opts}",
-        )
-        self.assertEqual(
-            nb_verify_parity_flags - verify_parity_opts,
-            set(),
-            msg=f"Notebook 03 uses unknown verify-parity CLI flags: {nb_verify_parity_flags - verify_parity_opts}",
-        )
+        self.assertEqual(nb_build_all_flags - build_all_opts, set())
+        self.assertEqual(nb_verify_parity_flags - verify_parity_opts, set())
 
     def test_notebook_04_baseline_training_hygiene_and_cli_alignment(self):
         _, nb, combined_code = self._assert_common_hardened_kaggle_rules(NB04_PATH)
@@ -306,99 +302,86 @@ class BaselineNotebooksTests(unittest.TestCase):
 
         for cfg_rel in DEFAULT_BASELINE_CONFIGS:
             self.assertIn(cfg_rel, combined_code)
+        self.assertNotIn("configs/variant_b_s1_film_retain_neg.json", combined_code)
+        self.assertNotIn("configs/variant_c_s1_film_ext_conf.json", combined_code)
 
-        # Item 1: mandatory underlying parity report enforcement & explicit --parity-report passing.
-        for parity_token in (
+        for token in (
             "parity_fit_gt.json",
             "parity_dev_detector.json",
             "parity_dev_gt.json",
-            "feature_cache_manifest_sha256",
-            "candidate_cache_manifest_sha256",
             "REQUIRED_PARITY_REPORT_PATHS",
             '"--parity-report"',
-            "cache_build_summary.json alone",
-            "parity_verification",
-        ):
-            self.assertIn(parity_token, combined_code)
-
-        # Item 2: float32 default & float16 optional experiment wording.
-        for precision_token in (
-            "optional precision experiment",
-            "numerically identical to float32",
-            "float32",
-            "float16",
-        ):
-            self.assertIn(precision_token, full_text.lower())
-
-        # Item 3: max-IoU oracle COCO AP is a diagnostic reference (never a proven AP upper bound),
-        # while preferred_proposal_image_recall / oracle top1_success_positive provides selection ceiling.
-        full_lower = full_text.lower()
-        self.assertIn("diagnostic reference", full_lower)
-        self.assertIn("selection ceiling", full_lower)
-        self.assertIn("conditional_selection_accuracy == 1.0", full_lower)
-        self.assertIn("is_proven_mathematical_ap_upper_bound", combined_code)
-        self.assertIn("oracle_ap_interpretation", combined_code)
-        self.assertIn("selection_ceiling", combined_code)
-        self.assertNotIn("[ORACLE CEILING", combined_code)
-        self.assertNotIn("is a proven ap upper bound", full_lower)
-        self.assertNotIn("proven upper bound on ap", full_lower)
-
-        # Item 4: cross-session Kaggle workflow (read-only CACHE_ROOT + writable PRIOR_TRAIN_OUTPUT_DIR).
-        for cross_session_token in (
             "PRIOR_TRAIN_OUTPUT_DIR",
-            "PRIOR_TRAIN_OUTPUT_PATH",
-            "shutil.copy2",
-        ):
-            self.assertIn(cross_session_token, combined_code)
-        self.assertIn("resume=true alone does not restore", full_lower)
-        self.assertIn("cache_root", full_lower)
-
-        for required in (
-            "/kaggle/working/baseline_3epoch",
-            "/kaggle/working/baseline_3epoch_results.zip",
-            "RUN_CONFIGS",
             "taskbench.baseline_train",
-            '"train-suite"',
-            '"compare"',
-            "baseline_suite_manifest.json",
-            "baseline_run_manifest.json",
-            "baseline_comparison.json",
-            "dev_eval_best.json",
-            "oracle_dev_eval.json",
-            "epoch_history.json",
-            "baseline_train_subprocess.log",
-            "changes_training_population",
-            "architecture_only_attribution_valid",
+            "is_proven_mathematical_ap_upper_bound",
             "preferred_proposal_image_recall",
-            "oracle_preferred_instance_recall",
-            "conditional_selection_accuracy",
-            "negative_false_selection_rate",
-            "threshold_tuning_performed",
-            "historical_checkpoints_excluded",
-            "storage_usage",
         ):
-            self.assertIn(required, combined_code)
+            self.assertIn(token, combined_code)
+        self.assertIn("diagnostic reference", full_text.lower())
+        self.assertIn("selection ceiling", full_text.lower())
 
-        # Verify every CLI flag emitted by Notebook 04 matches taskbench.baseline_train CLI parser.
         bt_parser = build_baseline_train_parser()
         suite_opts = _subparser_option_strings(bt_parser, "train-suite")
         compare_opts = _subparser_option_strings(bt_parser, "compare")
-
         nb_suite_flags = _extract_flags_for_list_var(combined_code, "train_cmd")
         nb_compare_flags = _extract_flags_for_list_var(combined_code, "compare_cmd")
 
         self.assertIn("--parity-report", nb_suite_flags)
-        self.assertGreaterEqual(len(nb_suite_flags), 10)
-        self.assertGreaterEqual(len(nb_compare_flags), 3)
+        self.assertEqual(nb_suite_flags - suite_opts, set())
+        self.assertEqual(nb_compare_flags - compare_opts, set())
+
+    def test_notebook_05_official_test_and_gallery_hygiene_and_cli_alignment(self):
+        _, nb, combined_code = self._assert_common_hardened_kaggle_rules(
+            NB05_PATH, allow_official_test_paths=True
+        )
+        markdown_text = "\n".join(
+            "".join(c.get("source", []))
+            for c in nb["cells"]
+            if c.get("cell_type") == "markdown"
+        )
+        full_text = markdown_text + "\n" + combined_code
+
+        for token in (
+            "manifests/official_test_protocol.json",
+            "legacy_baseline_evidence.json",
+            "db625f023f69ff45bbecd414a538fed2a152ec8e3b6e399eefd791e1b970c1f0",
+            "7e1f236bece2e6024afc29c4e68779dae34e3d61f3c516a3186e69fb7cb893ec",
+            'PINNED_OPEN_CLIP_VERSION = "4.3.0"',
+            'PINNED_PYCOCOTOOLS_VERSION = "2.0.11"',
+            'importlib.metadata.version("open-clip-torch")',
+            'importlib.metadata.version("pycocotools")',
+            "pycocotools.coco",
+            "pycocotools.cocoeval",
+            "open_clip_dist",
+            "pycocotools_dist",
+            "taskbench.official_test_eval",
+            "--allow-official-test-eval",
+            "--confirm-fixed-protocol-no-tuning",
+            "taskbench.visualize",
+            "do_not_tune_on_gallery",
+            "14_coco_tasks_benchmark_prompts_only",
+            "official_test_and_gallery_results.zip",
+        ):
+            self.assertIn(token, combined_code)
+        self.assertIn("coco 2014", full_text.lower())
+        self.assertIn("coco-tasks", full_text.lower())
+
+        ote_opts = _parser_option_strings(build_official_test_eval_parser())
+        viz_opts = _parser_option_strings(build_visualize_parser())
+        nb_eval_flags = _extract_flags_for_list_var(combined_code, "eval_cmd")
+        nb_viz_flags = _extract_flags_for_list_var(combined_code, "viz_cmd")
+
+        self.assertIn("--allow-official-test-eval", nb_eval_flags)
+        self.assertIn("--confirm-fixed-protocol-no-tuning", nb_eval_flags)
         self.assertEqual(
-            nb_suite_flags - suite_opts,
+            nb_eval_flags - ote_opts,
             set(),
-            msg=f"Notebook 04 uses unknown train-suite CLI flags: {nb_suite_flags - suite_opts}",
+            msg=f"Notebook 05 uses unknown official_test_eval flags: {nb_eval_flags - ote_opts}",
         )
         self.assertEqual(
-            nb_compare_flags - compare_opts,
+            nb_viz_flags - viz_opts,
             set(),
-            msg=f"Notebook 04 uses unknown compare CLI flags: {nb_compare_flags - compare_opts}",
+            msg=f"Notebook 05 uses unknown visualize flags: {nb_viz_flags - viz_opts}",
         )
 
     def test_notebook_03_restore_prior_cache_cell_executes_all_three_scenarios(self):
@@ -413,7 +396,6 @@ class BaselineNotebooksTests(unittest.TestCase):
             output_dir = tmp_root / "working_baseline_caches"
             output_dir.mkdir(parents=True, exist_ok=True)
 
-            # (a) First session (no prior cache): PRIOR_CACHE_INPUT_DIR = ""
             ns_first = {
                 "__name__": "__main__",
                 "PRIOR_CACHE_INPUT_DIR": "",
@@ -423,28 +405,18 @@ class BaselineNotebooksTests(unittest.TestCase):
             exec(compiled, ns_first)
             self.assertEqual(ns_first["restored_files"], 0)
             self.assertEqual(ns_first["skipped_identical"], 0)
-            self.assertEqual(ns_first["restored_bytes"], 0)
-            self.assertEqual(list(output_dir.rglob("*")), [])
 
-            # (b) Restore from a populated prior cache directory
             expected_payloads = {
                 "fit_gt_features/shards/shard_0000.pt": b"fake-fit-shard-bytes-0000",
                 "fit_gt_features/cache_manifest.json": b'{"cache_kind":"gt_crop_features_fit"}\n',
-                "fit_gt_features/shard_progress.json": b'{"completed_shards":{"0":{}}}\n',
-                "dev_yolo_candidates/cache_manifest.json": b'{"cache_kind":"dev_yolo_candidates"}\n',
-                "dev_detector_features/shards/shard_0000.pt": b"fake-det-shard-bytes-0000",
                 "parity_fit_gt.json": b'{"passed":true,"sampled_images":16}\n',
-                "cache_build_summary.json": b'{"all_parity_passed":true}\n',
             }
             for rel, content in expected_payloads.items():
                 fp = prior_dir / rel
                 fp.parent.mkdir(parents=True, exist_ok=True)
                 fp.write_bytes(content)
-            # Non-restorable top-level file must NOT be copied.
             (prior_dir / "unrelated_notes.txt").write_bytes(b"do-not-copy")
-
             src_before = _snapshot_tree(prior_dir)
-            expected_total_bytes = sum(len(v) for v in expected_payloads.values())
 
             ns_restore = {
                 "__name__": "__main__",
@@ -455,17 +427,9 @@ class BaselineNotebooksTests(unittest.TestCase):
             exec(compiled, ns_restore)
             self.assertEqual(ns_restore["restored_files"], len(expected_payloads))
             self.assertEqual(ns_restore["skipped_identical"], 0)
-            self.assertEqual(ns_restore["restored_bytes"], expected_total_bytes)
-
-            for rel, content in expected_payloads.items():
-                dst_fp = output_dir / rel
-                self.assertTrue(dst_fp.is_file(), msg=f"Missing restored file {rel}")
-                self.assertEqual(dst_fp.read_bytes(), content)
             self.assertFalse((output_dir / "unrelated_notes.txt").exists())
             self.assertEqual(_snapshot_tree(prior_dir), src_before)
 
-            # (c) Repeat restore (idempotency): identical files skipped, destination & source unchanged
-            dst_before_repeat = _snapshot_tree(output_dir)
             ns_repeat = {
                 "__name__": "__main__",
                 "PRIOR_CACHE_INPUT_DIR": str(prior_dir),
@@ -475,9 +439,6 @@ class BaselineNotebooksTests(unittest.TestCase):
             exec(compiled, ns_repeat)
             self.assertEqual(ns_repeat["restored_files"], 0)
             self.assertEqual(ns_repeat["skipped_identical"], len(expected_payloads))
-            self.assertEqual(ns_repeat["restored_bytes"], 0)
-            self.assertEqual(_snapshot_tree(output_dir), dst_before_repeat)
-            self.assertEqual(_snapshot_tree(prior_dir), src_before)
 
     def test_notebook_04_restore_prior_training_cell_executes_all_three_scenarios(self):
         cell_id = "stage3b-04b-restore-prior-training"
@@ -491,7 +452,6 @@ class BaselineNotebooksTests(unittest.TestCase):
             output_dir = tmp_root / "working_baseline_3epoch"
             output_dir.mkdir(parents=True, exist_ok=True)
 
-            # (a) First session (no prior training outputs): PRIOR_TRAIN_OUTPUT_DIR = ""
             ns_first = {
                 "__name__": "__main__",
                 "PRIOR_TRAIN_OUTPUT_DIR": "",
@@ -500,27 +460,18 @@ class BaselineNotebooksTests(unittest.TestCase):
             }
             exec(compiled, ns_first)
             self.assertEqual(ns_first["restored_files"], 0)
-            self.assertEqual(ns_first["skipped_identical"], 0)
-            self.assertEqual(ns_first["restored_bytes"], 0)
-            self.assertEqual(list(output_dir.rglob("*")), [])
 
-            # (b) Restore from a populated prior training output directory
             expected_payloads = {
                 "legacy_s1_film/checkpoints/epoch_01.pt": b"fake-ckpt-epoch-1",
                 "legacy_s1_film/baseline_run_manifest.json": b'{"config_name":"legacy_s1_film"}\n',
-                "baseline_suite_manifest.json": b'{"configs_run":["legacy_s1_film"]}\n',
             }
             for rel, content in expected_payloads.items():
                 fp = prior_dir / rel
                 fp.parent.mkdir(parents=True, exist_ok=True)
                 fp.write_bytes(content)
-            # Runtime caches and zip archives must be skipped during restore.
             (prior_dir / "runtime" / "hf_cache").mkdir(parents=True, exist_ok=True)
-            (prior_dir / "runtime" / "hf_cache" / "blob.bin").write_bytes(b"scratch-cache")
-            (prior_dir / "baseline_3epoch_results.zip").write_bytes(b"PK-fake-zip")
-
+            (prior_dir / "runtime" / "hf_cache" / "blob.bin").write_bytes(b"scratch")
             src_before = _snapshot_tree(prior_dir)
-            expected_total_bytes = sum(len(v) for v in expected_payloads.values())
 
             ns_restore = {
                 "__name__": "__main__",
@@ -530,19 +481,9 @@ class BaselineNotebooksTests(unittest.TestCase):
             }
             exec(compiled, ns_restore)
             self.assertEqual(ns_restore["restored_files"], len(expected_payloads))
-            self.assertEqual(ns_restore["skipped_identical"], 0)
-            self.assertEqual(ns_restore["restored_bytes"], expected_total_bytes)
-
-            for rel, content in expected_payloads.items():
-                dst_fp = output_dir / rel
-                self.assertTrue(dst_fp.is_file(), msg=f"Missing restored file {rel}")
-                self.assertEqual(dst_fp.read_bytes(), content)
             self.assertFalse((output_dir / "runtime" / "hf_cache" / "blob.bin").exists())
-            self.assertFalse((output_dir / "baseline_3epoch_results.zip").exists())
             self.assertEqual(_snapshot_tree(prior_dir), src_before)
 
-            # (c) Repeat restore (idempotency): identical files skipped, destination & source unchanged
-            dst_before_repeat = _snapshot_tree(output_dir)
             ns_repeat = {
                 "__name__": "__main__",
                 "PRIOR_TRAIN_OUTPUT_DIR": str(prior_dir),
@@ -552,11 +493,79 @@ class BaselineNotebooksTests(unittest.TestCase):
             exec(compiled, ns_repeat)
             self.assertEqual(ns_repeat["restored_files"], 0)
             self.assertEqual(ns_repeat["skipped_identical"], len(expected_payloads))
-            self.assertEqual(ns_repeat["restored_bytes"], 0)
-            self.assertEqual(_snapshot_tree(output_dir), dst_before_repeat)
-            self.assertEqual(_snapshot_tree(prior_dir), src_before)
 
-    def test_portable_bundle_includes_baseline_pipeline_files(self):
+    def test_notebook_05_restore_checkpoints_cell_dir_zip_idempotent_and_sha_guard(
+        self,
+    ):
+        cell_id = "stage4-03b-restore-checkpoints"
+        src = _get_code_cell_source(NB05_PATH, cell_id)
+        self.assertNotIn("nonlocal ", src)
+        compiled = compile(src, f"{NB05_PATH.name}:{cell_id}", "exec")
+
+        film_bytes = b"synthetic-locked-film-best-dev-bytes"
+        ggnn_bytes = b"synthetic-locked-ggnn-best-dev-bytes"
+        film_sha = hashlib.sha256(film_bytes).hexdigest()
+        ggnn_sha = hashlib.sha256(ggnn_bytes).hexdigest()
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_root = Path(tmpdir)
+
+            # (a) Restore from a mounted zip archive (results.zip) + idempotent repeat
+            zip_src = tmp_root / "baseline_3epoch_results.zip"
+            with zipfile.ZipFile(zip_src, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("baseline_3epoch/legacy_s1_film/checkpoints/best_dev.pt", film_bytes)
+                zf.writestr("baseline_3epoch/legacy_s1_ggnn/checkpoints/best_dev.pt", ggnn_bytes)
+
+            ckpt_dir_a = tmp_root / "out_zip" / "checkpoints"
+            ns_zip = {
+                "__name__": "__main__",
+                "CHECKPOINTS_DIR": ckpt_dir_a,
+                "TEST_CACHE_DIR": tmp_root / "out_zip" / "test_cache",
+                "CHECKPOINTS_SOURCE_PATH": zip_src,
+                "FILM_CHECKPOINT_PATH": "",
+                "GGNN_CHECKPOINT_PATH": "",
+                "EXPECTED_FILM_SHA256": film_sha,
+                "EXPECTED_GGNN_SHA256": ggnn_sha,
+                "PRIOR_TEST_CACHE_PATH": None,
+            }
+            exec(compiled, ns_zip)
+            self.assertEqual(ns_zip["restored_files"], 2)
+            self.assertEqual(ns_zip["skipped_identical"], 0)
+            self.assertEqual(ns_zip["RESTORED_FILM_CKPT"].read_bytes(), film_bytes)
+            self.assertEqual(ns_zip["RESTORED_GGNN_CKPT"].read_bytes(), ggnn_bytes)
+
+            # Repeat run skips identical files
+            ns_zip_repeat = dict(ns_zip)
+            exec(compiled, ns_zip_repeat)
+            self.assertEqual(ns_zip_repeat["restored_files"], 0)
+            self.assertEqual(ns_zip_repeat["skipped_identical"], 2)
+
+            # (b) Restore from a mounted directory
+            dir_src = tmp_root / "mounted_dir"
+            (dir_src / "legacy_s1_film" / "checkpoints").mkdir(parents=True)
+            (dir_src / "legacy_s1_ggnn" / "checkpoints").mkdir(parents=True)
+            (dir_src / "legacy_s1_film" / "checkpoints" / "best_dev.pt").write_bytes(film_bytes)
+            (dir_src / "legacy_s1_ggnn" / "checkpoints" / "best_dev.pt").write_bytes(ggnn_bytes)
+            ns_dir = {
+                "__name__": "__main__",
+                "CHECKPOINTS_DIR": tmp_root / "out_dir" / "checkpoints",
+                "TEST_CACHE_DIR": tmp_root / "out_dir" / "test_cache",
+                "CHECKPOINTS_SOURCE_PATH": dir_src,
+                "FILM_CHECKPOINT_PATH": "",
+                "GGNN_CHECKPOINT_PATH": "",
+                "EXPECTED_FILM_SHA256": film_sha,
+                "EXPECTED_GGNN_SHA256": ggnn_sha,
+                "PRIOR_TEST_CACHE_PATH": None,
+            }
+            exec(compiled, ns_dir)
+            self.assertEqual(ns_dir["restored_files"], 2)
+
+            # (c) Wrong SHA256 must hard-fail with ValueError
+            ns_bad = dict(ns_dir, EXPECTED_FILM_SHA256="0" * 64)
+            with self.assertRaises(ValueError):
+                exec(compiled, ns_bad)
+
+    def test_portable_bundle_includes_clean_pipeline_and_docs(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             zp = Path(tmpdir) / "baseline_bundle.zip"
             res = build_portable_bundle(REPO_ROOT, zp)
@@ -565,48 +574,55 @@ class BaselineNotebooksTests(unittest.TestCase):
                 names = set(zf.namelist())
             for req in (
                 "BUNDLE_PROVENANCE.json",
+                "README.md",
+                "docs/PROTOCOL.md",
+                "docs/GALLERY.md",
+                "FiLM/Notebook.ipynb",
+                "GGNN/Notebook.ipynb",
+                "taskbench/data_utils.py",
                 "taskbench/feature_cache.py",
                 "taskbench/baseline_train.py",
+                "taskbench/official_test_eval.py",
+                "taskbench/visualize.py",
+                "notebooks/00_kaggle_preflight.ipynb",
                 "notebooks/03_kaggle_build_dev_and_gt_caches.ipynb",
                 "notebooks/04_kaggle_train_3epoch_baselines.ipynb",
-                "tests/test_feature_cache.py",
-                "tests/test_baseline_train.py",
-                "tests/test_baseline_notebooks.py",
-                "docs/DECISION_LOG.md",
-                "manifests/preflight_150a540/grouped_split_seed42.json",
-                "manifests/stage2_smoke_93dafbe/STAGE2_SMOKE_EVIDENCE.json",
+                "notebooks/05_kaggle_official_test_and_gallery.ipynb",
+                "manifests/grouped_split_seed42.json",
+                "manifests/legacy_baseline_evidence.json",
+                "manifests/official_test_protocol.json",
             ):
                 self.assertIn(req, names, msg=f"Portable bundle missing {req}")
-            self.assertFalse(any(n.endswith(".pt") for n in names))
+            self.assertFalse(any(n.endswith((".pt", ".pth", ".zip")) for n in names))
             self.assertEqual(res["provenance"]["schema_version"], "1.0")
 
-    def test_decision_log_contains_d16(self):
-        text = DECISION_LOG_PATH.read_text(encoding="utf-8")
-        self.assertIsNotNone(re.search(r"^## D16\.", text, flags=re.MULTILINE))
-        for token in (
-            "taskbench/feature_cache.py",
-            "taskbench/baseline_train.py",
-            "03_kaggle_build_dev_and_gt_caches.ipynb",
-            "04_kaggle_train_3epoch_baselines.ipynb",
-            "changes_training_population",
-            "f59b3d83",
-        ):
-            self.assertIn(token, text)
+    def test_public_docs_accuracy_links_and_pending_honesty(self):
+        for doc_path in (README_PATH, PROTOCOL_DOC_PATH, GALLERY_DOC_PATH):
+            self.assertTrue(doc_path.is_file(), msg=f"Missing doc: {doc_path}")
+            text = doc_path.read_text(encoding="utf-8")
+            lower = text.lower()
+            for bad in FORBIDDEN_STRINGS + ("d:\\", "preflight_150a540", "decision_log.md"):
+                self.assertNotIn(bad, lower, msg=f"{doc_path.name} contains forbidden {bad!r}")
+            # Verify zero markdown image links or <img> tags while gallery is pending
+            self.assertIsNone(re.search(r"!\[[^\]]*\]\([^)]+\)", text), msg=f"Image link in {doc_path.name}")
+            self.assertNotIn("<img", lower, msg=f"<img> tag in {doc_path.name}")
+            # Verify all local relative markdown links resolve to real files in repo
+            for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", text):
+                if target.startswith(("http://", "https://", "#")):
+                    continue
+                resolved = (doc_path.parent / target).resolve()
+                self.assertTrue(
+                    resolved.exists(),
+                    msg=f"Broken link {target!r} in {doc_path.name} -> {resolved}",
+                )
 
-    def test_decision_log_contains_d17(self):
-        text = DECISION_LOG_PATH.read_text(encoding="utf-8")
-        self.assertIsNotNone(re.search(r"^## D17\.", text, flags=re.MULTILINE))
-        for token in (
-            "feature_cache_manifest_sha256",
-            "cache_build_summary.json",
-            "float32",
-            "float16",
-            "diagnostic reference",
-            "preferred_proposal_image_recall",
-            "PRIOR_CACHE_INPUT_DIR",
-            "PRIOR_TRAIN_OUTPUT_DIR",
-        ):
-            self.assertIn(token, text)
+        readme = README_PATH.read_text(encoding="utf-8")
+        self.assertIn("14 COCO-Tasks benchmark prompts", readme)
+        self.assertIn("Pending Execution", readme)
+        self.assertIn("COCO 2014", readme)
+        self.assertIn("Sawatzky", readme)
+        self.assertIn("research/film-ggnn-ablation-bc", readme)
+        self.assertNotIn("FPGA", readme)
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ from .config import TASK_NUMBERS
 from .evaluation import to_json_native
 from .manifest import _detect_package_version, sha256_file
 from .protocol import checked_box
-from .smoke import load_verified_grouped_split
+from .data_utils import load_verified_grouped_split
 from .validate_data import compute_split_fingerprint
 
 

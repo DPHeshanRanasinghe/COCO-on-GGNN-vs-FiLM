@@ -61,7 +61,7 @@ from .manifest import (
     sha256_file,
 )
 from .protocol import checked_box
-from .smoke import (
+from .data_utils import (
     _checked_finite_box_coords,
     _clamp_box_xywh,
     crop_box_xywh,
@@ -80,13 +80,16 @@ VERIFIED_SPLIT_FINGERPRINT = (
 )
 VERIFIED_FIT_IMAGE_COUNT = 24243
 VERIFIED_DEV_IMAGE_COUNT = 6061
+VERIFIED_TEST_IMAGE_COUNT = 9505
 VERIFIED_YOLOV8N_WEIGHTS_SHA256 = (
     "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36"
 )
 DEFAULT_PINNED_ULTRALYTICS_VERSION = "8.3.100"
-DEFAULT_SAVED_SPLIT_PATH = "manifests/preflight_150a540/grouped_split_seed42.json"
+DEFAULT_SAVED_SPLIT_PATH = "manifests/grouped_split_seed42.json"
 
 FULL_DEV_CANDIDATE_SCOPE = "full_dev_split_only"
+OFFICIAL_TEST_CANDIDATE_SCOPE = "official_test_split_only"
+OFFICIAL_TEST_SPLIT_ROLE = "official_test"
 # First-baseline default storage precision is float32 (tight 1e-5 parity tolerance).
 # float16 is preserved strictly as an explicitly labeled optional precision experiment
 # with its own separate cache_binding_fingerprint (storage_dtype="float16").
@@ -96,6 +99,12 @@ DEFAULT_STORAGE_DTYPE = "float32"
 OPTIONAL_PRECISION_EXPERIMENT_DTYPES = frozenset({"float16"})
 VALID_STORAGE_DTYPES = frozenset({"float16", "float32"})
 VALID_SPLIT_ROLES = frozenset({"fit", "dev"})
+OFFICIAL_TEST_CACHE_KINDS = frozenset(
+    {
+        "test_yolo_candidates",
+        "test_detector_crop_features",
+    }
+)
 VALID_CACHE_KINDS = frozenset(
     {
         "gt_crop_features",
@@ -105,6 +114,10 @@ VALID_CACHE_KINDS = frozenset(
 )
 FEATURE_CACHE_KINDS = frozenset({"gt_crop_features", "dev_detector_crop_features"})
 DETECTOR_CACHE_KINDS = frozenset({"dev_yolo_candidates", "dev_detector_crop_features"})
+ALL_VALID_SPLIT_ROLES = VALID_SPLIT_ROLES | frozenset({OFFICIAL_TEST_SPLIT_ROLE})
+ALL_VALID_CACHE_KINDS = VALID_CACHE_KINDS | OFFICIAL_TEST_CACHE_KINDS
+ALL_FEATURE_CACHE_KINDS = FEATURE_CACHE_KINDS | frozenset({"test_detector_crop_features"})
+ALL_DETECTOR_CACHE_KINDS = DETECTOR_CACHE_KINDS | OFFICIAL_TEST_CACHE_KINDS
 
 REQUIRED_DETECTOR_SETTINGS_KEYS = (
     "detector_id",
@@ -484,6 +497,7 @@ def build_cache_binding_contract(
     dependency_versions: Optional[Mapping[str, Any]] = None,
     schema_version: str = CACHE_SCHEMA_VERSION,
     official_test_excluded: bool = True,
+    allow_official_test_eval: bool = False,
 ) -> dict[str, Any]:
     """Construct and strictly validate a complete cache binding contract."""
     sv = _checked_nonempty_str(schema_version, "schema_version")
@@ -493,23 +507,42 @@ def build_cache_binding_contract(
         )
 
     ck = _checked_nonempty_str(cache_kind, "cache_kind")
-    if ck not in VALID_CACHE_KINDS:
-        raise ValueError(
-            f"cache_kind must be one of {sorted(VALID_CACHE_KINDS)}, got {ck!r}"
-        )
-
     sr = _checked_nonempty_str(split_role, "split_role")
-    if sr not in VALID_SPLIT_ROLES:
-        raise ValueError(
-            f"split_role must be 'fit' or 'dev' (official 'test' is disabled), got {sr!r}"
-        )
-    if ck in DETECTOR_CACHE_KINDS and sr != "dev":
-        raise ValueError(
-            f"cache_kind={ck!r} is strictly dev-only (split_role must be 'dev', got {sr!r})"
-        )
 
-    if official_test_excluded is not True:
-        raise ValueError("official_test_excluded must be True (official test set is disabled)")
+    is_official_test = ck in OFFICIAL_TEST_CACHE_KINDS or sr == OFFICIAL_TEST_SPLIT_ROLE
+    if is_official_test:
+        if allow_official_test_eval is not True:
+            raise ValueError(
+                "Official test cache binding is locked by default; "
+                "pass allow_official_test_eval=True explicitly."
+            )
+        if ck not in OFFICIAL_TEST_CACHE_KINDS:
+            raise ValueError(
+                f"Official test cache_kind must be one of {sorted(OFFICIAL_TEST_CACHE_KINDS)}, got {ck!r}"
+            )
+        if sr != OFFICIAL_TEST_SPLIT_ROLE:
+            raise ValueError(
+                f"Official test cache_kind={ck!r} requires split_role={OFFICIAL_TEST_SPLIT_ROLE!r}, got {sr!r}"
+            )
+        if official_test_excluded is not False:
+            raise ValueError(
+                "Official test cache binding must set official_test_excluded=False"
+            )
+    else:
+        if ck not in VALID_CACHE_KINDS:
+            raise ValueError(
+                f"cache_kind must be one of {sorted(VALID_CACHE_KINDS)}, got {ck!r}"
+            )
+        if sr not in VALID_SPLIT_ROLES:
+            raise ValueError(
+                f"split_role must be 'fit' or 'dev' (official 'test' is disabled), got {sr!r}"
+            )
+        if ck in DETECTOR_CACHE_KINDS and sr != "dev":
+            raise ValueError(
+                f"cache_kind={ck!r} is strictly dev-only (split_role must be 'dev', got {sr!r})"
+            )
+        if official_test_excluded is not True:
+            raise ValueError("official_test_excluded must be True (official test set is disabled)")
 
     dfp = _checked_nonempty_str(dataset_fingerprint, "dataset_fingerprint")
     sfp = _checked_nonempty_str(split_fingerprint, "split_fingerprint")
@@ -524,8 +557,9 @@ def build_cache_binding_contract(
     if cdtype != "float32":
         raise ValueError(f"compute_dtype must be 'float32', got {cdtype!r}")
 
-    is_feature_cache = ck in FEATURE_CACHE_KINDS
-    is_detector_cache = ck in DETECTOR_CACHE_KINDS
+    is_feature_cache = ck in ALL_FEATURE_CACHE_KINDS
+    is_detector_cache = ck in ALL_DETECTOR_CACHE_KINDS
+    needs_candidate_fp = ck in ("dev_detector_crop_features", "test_detector_crop_features")
 
     if is_feature_cache:
         enc_model: Optional[str] = _checked_nonempty_str(encoder_model, "encoder_model")
@@ -600,7 +634,7 @@ def build_cache_binding_contract(
             raise ValueError(
                 f"coco_category_mapping_fingerprint mismatch: expected {expected_coco_fp}, got {coco_fp}"
             )
-        if ck == "dev_detector_crop_features":
+        if needs_candidate_fp:
             cand_fp: Optional[str] = _checked_sha256_hex(
                 candidate_cache_fingerprint, "candidate_cache_fingerprint"
             )
@@ -631,7 +665,7 @@ def build_cache_binding_contract(
         "schema_version": sv,
         "cache_kind": ck,
         "split_role": sr,
-        "official_test_excluded": True,
+        "official_test_excluded": not is_official_test,
         "dataset_fingerprint": dfp,
         "split_fingerprint": sfp,
         "task_prompts_fingerprint": tpfp,
@@ -645,11 +679,13 @@ def build_cache_binding_contract(
         "compute_dtype": cdtype,
         "dependency_versions": deps,
     }
+    if is_official_test:
+        contract["evaluation_only_locked"] = True
     if is_detector_cache:
         contract["detector_settings"] = det_settings
         contract["detector_weights_sha256"] = det_sha
         contract["coco_category_mapping_fingerprint"] = coco_fp
-        if ck == "dev_detector_crop_features":
+        if needs_candidate_fp:
             contract["candidate_cache_fingerprint"] = cand_fp
 
     return to_json_native(contract)
@@ -662,7 +698,12 @@ def compute_cache_binding_fingerprint(contract: Mapping[str, Any]) -> str:
     return _canonical_sha256(contract)
 
 
-def _validate_contract_structure(contract: Mapping[str, Any], label: str) -> None:
+def _validate_contract_structure(
+    contract: Mapping[str, Any],
+    label: str,
+    *,
+    allow_official_test_eval: bool = False,
+) -> None:
     if not isinstance(contract, Mapping):
         raise ValueError(f"{label} must be a mapping")
     for req in (
@@ -679,16 +720,42 @@ def _validate_contract_structure(contract: Mapping[str, Any], label: str) -> Non
     ):
         if req not in contract:
             raise ValueError(f"{label} missing required binding field: {req!r}")
-    if contract["official_test_excluded"] is not True:
-        raise ValueError(f"{label}.official_test_excluded must be True")
-    if contract["split_role"] not in VALID_SPLIT_ROLES:
-        raise ValueError(
-            f"{label}.split_role must be in {sorted(VALID_SPLIT_ROLES)}, got {contract['split_role']!r}"
-        )
+
     ck = contract["cache_kind"]
-    if ck not in VALID_CACHE_KINDS:
-        raise ValueError(f"{label}.cache_kind invalid: {ck!r}")
-    if ck in FEATURE_CACHE_KINDS:
+    sr = contract["split_role"]
+    is_official_test = ck in OFFICIAL_TEST_CACHE_KINDS or sr == OFFICIAL_TEST_SPLIT_ROLE
+
+    if is_official_test:
+        if allow_official_test_eval is not True:
+            raise ValueError(
+                f"{label} refers to official_test cache ({ck!r}, {sr!r}), "
+                "which is locked unless allow_official_test_eval=True"
+            )
+        if sr != OFFICIAL_TEST_SPLIT_ROLE:
+            raise ValueError(
+                f"{label}.split_role must be {OFFICIAL_TEST_SPLIT_ROLE!r}, got {sr!r}"
+            )
+        if ck not in OFFICIAL_TEST_CACHE_KINDS:
+            raise ValueError(f"{label}.cache_kind invalid for official_test: {ck!r}")
+        if contract["official_test_excluded"] is not False:
+            raise ValueError(
+                f"{label}.official_test_excluded must be False for official_test cache"
+            )
+        if contract.get("evaluation_only_locked") is not True:
+            raise ValueError(
+                f"{label}.evaluation_only_locked must be True for official_test cache"
+            )
+    else:
+        if contract["official_test_excluded"] is not True:
+            raise ValueError(f"{label}.official_test_excluded must be True")
+        if sr not in VALID_SPLIT_ROLES:
+            raise ValueError(
+                f"{label}.split_role must be in {sorted(VALID_SPLIT_ROLES)}, got {sr!r}"
+            )
+        if ck not in VALID_CACHE_KINDS:
+            raise ValueError(f"{label}.cache_kind invalid: {ck!r}")
+
+    if ck in ALL_FEATURE_CACHE_KINDS:
         for req in (
             "encoder_model",
             "encoder_pretrained",
@@ -701,7 +768,7 @@ def _validate_contract_structure(contract: Mapping[str, Any], label: str) -> Non
                 raise ValueError(f"{label} ({ck}) missing required feature field: {req!r}")
         if contract["storage_dtype"] not in VALID_STORAGE_DTYPES:
             raise ValueError(f"{label}.storage_dtype invalid: {contract['storage_dtype']!r}")
-    if ck in DETECTOR_CACHE_KINDS:
+    if ck in ALL_DETECTOR_CACHE_KINDS:
         for req in (
             "detector_settings",
             "detector_weights_sha256",
@@ -710,7 +777,7 @@ def _validate_contract_structure(contract: Mapping[str, Any], label: str) -> Non
             if contract.get(req) is None:
                 raise ValueError(f"{label} ({ck}) missing required detector field: {req!r}")
         _validate_detector_settings_dict(contract["detector_settings"])
-        if ck == "dev_detector_crop_features" and not contract.get(
+        if ck in ("dev_detector_crop_features", "test_detector_crop_features") and not contract.get(
             "candidate_cache_fingerprint"
         ):
             raise ValueError(
@@ -718,7 +785,7 @@ def _validate_contract_structure(contract: Mapping[str, Any], label: str) -> Non
             )
     _validate_dependency_versions_dict(
         contract["dependency_versions"],
-        include_ultralytics=(ck in DETECTOR_CACHE_KINDS),
+        include_ultralytics=(ck in ALL_DETECTOR_CACHE_KINDS),
     )
 
 
@@ -727,6 +794,7 @@ def verify_cache_binding_contract(
     expected: Mapping[str, Any],
     *,
     strict_dependencies: bool = True,
+    allow_official_test_eval: bool = False,
 ) -> dict[str, Any]:
     """Strictly verify an actual cache binding contract against expected values.
 
@@ -735,12 +803,16 @@ def verify_cache_binding_contract(
     detector settings/weights/COCO mapping/candidate fingerprint, or dependency pins
     (when ``strict_dependencies=True``).
     """
-    _validate_contract_structure(actual, "actual_contract")
+    _validate_contract_structure(
+        actual, "actual_contract", allow_official_test_eval=allow_official_test_eval
+    )
     if not isinstance(expected, Mapping) or not expected:
         raise ValueError("expected_contract must be a non-empty mapping")
 
-    if "official_test_excluded" in expected and expected["official_test_excluded"] is not True:
-        raise ValueError("expected_contract.official_test_excluded must be True")
+    actual_is_official_test = actual.get("split_role") == OFFICIAL_TEST_SPLIT_ROLE
+    if not (allow_official_test_eval is True and actual_is_official_test):
+        if "official_test_excluded" in expected and expected["official_test_excluded"] is not True:
+            raise ValueError("expected_contract.official_test_excluded must be True")
 
     mismatches: list[str] = []
 
@@ -1021,6 +1093,120 @@ def _scan_train_annotations_for_images(
     return file_name_by_id, tasks_by_id, boxes_by_image
 
 
+def _scan_test_annotations_for_images(
+    annotations_dir: str | Path,
+    test_images_dir: str | Path,
+    *,
+    fit_image_ids: Sequence[int],
+    dev_image_ids: Sequence[int],
+    allow_official_test_eval: bool = False,
+    expected_test_count: Optional[int] = None,
+) -> tuple[
+    list[int],
+    dict[int, str],
+    dict[int, list[int]],
+    dict[int, dict[tuple[float, float, float, float], dict[str, Any]]],
+]:
+    """Scan task_{1..14}_test.json ONLY when allow_official_test_eval=True.
+
+    Strictly verifies 0 overlap with fit_image_ids U dev_image_ids and checks
+    every referenced test image exists under test_images_dir without path traversal.
+    """
+    if allow_official_test_eval is not True:
+        raise ValueError(
+            "Refusing to open task_{1..14}_test.json: official test access is locked "
+            "unless allow_official_test_eval=True is passed explicitly."
+        )
+
+    ann_root = Path(annotations_dir)
+    if not ann_root.is_dir():
+        raise FileNotFoundError(f"annotations_dir not found: {ann_root}")
+    images_root = Path(test_images_dir).resolve()
+    if not images_root.is_dir():
+        raise FileNotFoundError(f"test_images_dir not found: {images_root}")
+
+    train_union = {int(i) for i in fit_image_ids} | {int(i) for i in dev_image_ids}
+    file_name_by_id: dict[int, str] = {}
+    tasks_by_id: dict[int, list[int]] = defaultdict(list)
+    boxes_by_image: dict[int, dict[tuple[float, float, float, float], dict[str, Any]]] = {}
+
+    for task_id in TASK_NUMBERS:
+        ann_path = ann_root / f"task_{task_id}_test.json"
+        if not ann_path.is_file():
+            raise FileNotFoundError(f"Official test annotation file not found: {ann_path}")
+        raw = json.loads(ann_path.read_bytes())
+
+        task_image_ids: set[int] = set()
+        for im in raw["images"]:
+            img_id = int(im["id"])
+            fname = im.get("file_name")
+            if not isinstance(fname, str) or not fname.strip():
+                raise ValueError(
+                    f"Missing file_name for image_id={img_id} in task_{task_id}_test.json"
+                )
+            if img_id in file_name_by_id and file_name_by_id[img_id] != fname:
+                raise ValueError(
+                    f"Conflicting file_name for test image_id={img_id}: "
+                    f"{file_name_by_id[img_id]!r} vs {fname!r}"
+                )
+            file_name_by_id[img_id] = fname
+            tasks_by_id[img_id].append(task_id)
+            task_image_ids.add(img_id)
+            boxes_by_image.setdefault(img_id, {})
+
+        for ann in raw["annotations"]:
+            img_id = int(ann["image_id"])
+            if img_id not in task_image_ids:
+                continue
+            cat_id = ann["category_id"]
+            if isinstance(cat_id, bool) or cat_id not in (0, 1):
+                raise ValueError(
+                    f"Invalid category_id {cat_id!r} for ann_id={ann.get('id')} in task {task_id} test"
+                )
+            box_key = _exact_bbox_key(ann["bbox"])
+            img_boxes = boxes_by_image[img_id]
+            if box_key not in img_boxes:
+                img_boxes[box_key] = {
+                    "category_id": int(cat_id),
+                    "task_id": task_id,
+                    "annotation_id": ann["id"],
+                }
+            elif int(cat_id) == 1 and img_boxes[box_key]["category_id"] != 1:
+                img_boxes[box_key]["category_id"] = 1
+                img_boxes[box_key]["task_id"] = task_id
+                img_boxes[box_key]["annotation_id"] = ann["id"]
+
+    test_ids = sorted(file_name_by_id.keys())
+    if not test_ids:
+        raise ValueError("Official test annotations contain zero images")
+
+    overlap = sorted(set(test_ids) & train_union)
+    if overlap:
+        raise ValueError(
+            f"Official test image IDs overlap fit/dev split: {len(overlap)} overlapping "
+            f"images detected (e.g. {overlap[:5]}); refusing to proceed."
+        )
+
+    if expected_test_count is not None:
+        exp_test = _checked_positive_int(expected_test_count, "expected_test_count")
+        if len(test_ids) != exp_test:
+            raise ValueError(
+                f"Official test unique image count mismatch: expected {exp_test}, got {len(test_ids)}"
+            )
+
+    for img_id, fname in file_name_by_id.items():
+        img_path = (images_root / fname).resolve()
+        if not img_path.is_relative_to(images_root):
+            raise ValueError(f"Image path escapes test_images_dir: {fname!r}")
+        if not img_path.is_file():
+            raise FileNotFoundError(
+                f"Referenced test image missing on disk (image_id={img_id}): {img_path}"
+            )
+        tasks_by_id[img_id] = sorted(set(tasks_by_id[img_id]))
+
+    return test_ids, file_name_by_id, tasks_by_id, boxes_by_image
+
+
 def _export_or_verify_task_prompt_features(
     *,
     output_dir: Path,
@@ -1100,6 +1286,7 @@ def _check_existing_resume_state(
     shard_size: int,
     sorted_image_ids: list[int],
     resume: bool,
+    allow_official_test_eval: bool = False,
 ) -> tuple[dict[int, dict[str, Any]], Optional[str]]:
     """Verify resume compatibility and already-completed shard hashes.
 
@@ -1130,7 +1317,10 @@ def _check_existing_resume_state(
     if not isinstance(existing_contract, Mapping):
         raise ValueError("Existing cache state missing valid 'binding_contract'")
     verify_cache_binding_contract(
-        existing_contract, binding_contract, strict_dependencies=True
+        existing_contract,
+        binding_contract,
+        strict_dependencies=True,
+        allow_official_test_eval=allow_official_test_eval,
     )
     if existing_state.get("binding_fingerprint") != binding_fingerprint:
         raise ValueError(
@@ -1590,6 +1780,7 @@ class ShardedFeatureCacheReader:
         expected_contract: Optional[Mapping[str, Any]] = None,
         strict_dependencies: bool = True,
         max_cached_shards: int = 4,
+        allow_official_test_eval: bool = False,
     ) -> None:
         self.cache_dir = Path(cache_dir).resolve()
         if not self.cache_dir.is_dir():
@@ -1599,18 +1790,50 @@ class ShardedFeatureCacheReader:
         )
 
         manifest = _load_strict_json(self.cache_dir / "cache_manifest.json")
-        if manifest.get("cache_kind") not in FEATURE_CACHE_KINDS:
-            raise ValueError(
-                f"Expected feature cache_kind in {sorted(FEATURE_CACHE_KINDS)}, "
-                f"got {manifest.get('cache_kind')!r}"
-            )
-        if manifest.get("official_test_excluded") is not True:
-            raise ValueError("Feature cache manifest must have official_test_excluded == True")
-        if manifest.get("official_test_evaluated") is not False:
-            raise ValueError("Feature cache manifest must have official_test_evaluated == False")
+        manifest_ck = manifest.get("cache_kind")
+        manifest_sr = manifest.get("split_role")
+        is_official_test = (
+            manifest_ck == "test_detector_crop_features"
+            or manifest_sr == OFFICIAL_TEST_SPLIT_ROLE
+        )
+        if is_official_test:
+            if allow_official_test_eval is not True:
+                raise ValueError(
+                    "Refusing to open official_test feature cache without allow_official_test_eval=True"
+                )
+            if manifest_ck != "test_detector_crop_features":
+                raise ValueError(
+                    f"Expected official_test cache_kind='test_detector_crop_features', got {manifest_ck!r}"
+                )
+            if manifest_sr != OFFICIAL_TEST_SPLIT_ROLE:
+                raise ValueError(
+                    f"Expected official_test split_role={OFFICIAL_TEST_SPLIT_ROLE!r}, got {manifest_sr!r}"
+                )
+            if manifest.get("official_test_excluded") is not False:
+                raise ValueError(
+                    "Official test feature cache manifest must have official_test_excluded == False"
+                )
+            if manifest.get("evaluation_only_locked") is not True:
+                raise ValueError(
+                    "Official test feature cache manifest must have evaluation_only_locked == True"
+                )
+        else:
+            if manifest_ck not in FEATURE_CACHE_KINDS:
+                raise ValueError(
+                    f"Expected feature cache_kind in {sorted(FEATURE_CACHE_KINDS)}, "
+                    f"got {manifest_ck!r}"
+                )
+            if manifest.get("official_test_excluded") is not True:
+                raise ValueError("Feature cache manifest must have official_test_excluded == True")
+            if manifest.get("official_test_evaluated") is not False:
+                raise ValueError("Feature cache manifest must have official_test_evaluated == False")
 
         contract = manifest.get("binding_contract")
-        _validate_contract_structure(contract, "manifest.binding_contract")
+        _validate_contract_structure(
+            contract,
+            "manifest.binding_contract",
+            allow_official_test_eval=allow_official_test_eval,
+        )
         recomputed_fp = compute_cache_binding_fingerprint(contract)
         if manifest.get("binding_fingerprint") != recomputed_fp:
             raise ValueError(
@@ -1623,6 +1846,7 @@ class ShardedFeatureCacheReader:
                 contract,
                 expected_contract,
                 strict_dependencies=strict_dependencies,
+                allow_official_test_eval=allow_official_test_eval,
             )
 
         self.manifest: dict[str, Any] = manifest
@@ -1891,12 +2115,14 @@ def _compute_sharded_candidate_cache_fingerprint(
     scope: str,
     image_ids: list[int],
     shard_entries: Sequence[Mapping[str, Any]],
+    cache_kind: str = "dev_yolo_candidates",
+    official_test_excluded: bool = True,
 ) -> str:
-    payload = {
+    payload: dict[str, Any] = {
         "schema_version": CACHE_SCHEMA_VERSION,
-        "cache_kind": "dev_yolo_candidates",
+        "cache_kind": cache_kind,
         "scope": scope,
-        "official_test_excluded": True,
+        "official_test_excluded": bool(official_test_excluded),
         "official_test_evaluated": False,
         "dataset_fingerprint": binding_contract["dataset_fingerprint"],
         "split_fingerprint": binding_contract["split_fingerprint"],
@@ -1916,6 +2142,8 @@ def _compute_sharded_candidate_cache_fingerprint(
             for s in sorted(shard_entries, key=lambda x: int(x["shard_index"]))
         ],
     }
+    if cache_kind == "test_yolo_candidates":
+        payload["evaluation_only_locked"] = True
     return _canonical_sha256(payload)
 
 
@@ -2222,7 +2450,7 @@ def build_sharded_dev_yolo_candidate_cache(
 
 
 class ShardedCandidateCacheReader:
-    """Bounded-RAM LRU reader for sharded JSON dev YOLO candidate caches."""
+    """Bounded-RAM LRU reader for sharded JSON dev/official-test YOLO candidate caches."""
 
     def __init__(
         self,
@@ -2231,6 +2459,7 @@ class ShardedCandidateCacheReader:
         expected_contract: Optional[Mapping[str, Any]] = None,
         strict_dependencies: bool = True,
         max_cached_shards: int = 4,
+        allow_official_test_eval: bool = False,
     ) -> None:
         self.cache_dir = Path(cache_dir).resolve()
         if not self.cache_dir.is_dir():
@@ -2242,22 +2471,55 @@ class ShardedCandidateCacheReader:
         )
 
         manifest = _load_strict_json(self.cache_dir / "cache_manifest.json")
-        if manifest.get("cache_kind") != "dev_yolo_candidates":
-            raise ValueError(
-                f"Expected cache_kind='dev_yolo_candidates', got {manifest.get('cache_kind')!r}"
-            )
-        if manifest.get("scope") != FULL_DEV_CANDIDATE_SCOPE:
-            raise ValueError(
-                f"Expected scope={FULL_DEV_CANDIDATE_SCOPE!r}, got {manifest.get('scope')!r}"
-            )
-        if manifest.get("split_role") != "dev":
-            raise ValueError(
-                f"Candidate cache must have split_role='dev', got {manifest.get('split_role')!r}"
-            )
-        if manifest.get("official_test_excluded") is not True:
-            raise ValueError("Candidate cache must have official_test_excluded == True")
-        if manifest.get("official_test_evaluated") is not False:
-            raise ValueError("Candidate cache must have official_test_evaluated == False")
+        manifest_ck = manifest.get("cache_kind")
+        manifest_sr = manifest.get("split_role")
+        is_official_test = (
+            manifest_ck == "test_yolo_candidates"
+            or manifest_sr == OFFICIAL_TEST_SPLIT_ROLE
+        )
+        if is_official_test:
+            if allow_official_test_eval is not True:
+                raise ValueError(
+                    "Refusing to open official_test candidate cache without allow_official_test_eval=True"
+                )
+            if manifest_ck != "test_yolo_candidates":
+                raise ValueError(
+                    f"Expected cache_kind='test_yolo_candidates', got {manifest_ck!r}"
+                )
+            if manifest.get("scope") != OFFICIAL_TEST_CANDIDATE_SCOPE:
+                raise ValueError(
+                    f"Expected scope={OFFICIAL_TEST_CANDIDATE_SCOPE!r}, got {manifest.get('scope')!r}"
+                )
+            if manifest_sr != OFFICIAL_TEST_SPLIT_ROLE:
+                raise ValueError(
+                    f"Official test candidate cache must have split_role={OFFICIAL_TEST_SPLIT_ROLE!r}, got {manifest_sr!r}"
+                )
+            if manifest.get("official_test_excluded") is not False:
+                raise ValueError(
+                    "Official test candidate cache must have official_test_excluded == False"
+                )
+            if manifest.get("evaluation_only_locked") is not True:
+                raise ValueError(
+                    "Official test candidate cache must have evaluation_only_locked == True"
+                )
+        else:
+            if manifest_ck != "dev_yolo_candidates":
+                raise ValueError(
+                    f"Expected cache_kind='dev_yolo_candidates', got {manifest_ck!r}"
+                )
+            if manifest.get("scope") != FULL_DEV_CANDIDATE_SCOPE:
+                raise ValueError(
+                    f"Expected scope={FULL_DEV_CANDIDATE_SCOPE!r}, got {manifest.get('scope')!r}"
+                )
+            if manifest_sr != "dev":
+                raise ValueError(
+                    f"Candidate cache must have split_role='dev', got {manifest_sr!r}"
+                )
+            if manifest.get("official_test_excluded") is not True:
+                raise ValueError("Candidate cache must have official_test_excluded == True")
+            if manifest.get("official_test_evaluated") is not False:
+                raise ValueError("Candidate cache must have official_test_evaluated == False")
+
         if manifest.get("candidate_ordering_rule") != CANDIDATE_ORDERING_RULE:
             raise ValueError("Candidate cache candidate_ordering_rule mismatch")
         if (
@@ -2267,7 +2529,11 @@ class ShardedCandidateCacheReader:
             raise ValueError("Candidate cache coco_category_mapping_fingerprint mismatch")
 
         contract = manifest.get("binding_contract")
-        _validate_contract_structure(contract, "manifest.binding_contract")
+        _validate_contract_structure(
+            contract,
+            "manifest.binding_contract",
+            allow_official_test_eval=allow_official_test_eval,
+        )
         recomputed_bfp = compute_cache_binding_fingerprint(contract)
         if manifest.get("binding_fingerprint") != recomputed_bfp:
             raise ValueError(
@@ -2279,6 +2545,7 @@ class ShardedCandidateCacheReader:
                 contract,
                 expected_contract,
                 strict_dependencies=strict_dependencies,
+                allow_official_test_eval=allow_official_test_eval,
             )
 
         self._shard_meta: dict[int, dict[str, Any]] = {}
@@ -2303,6 +2570,8 @@ class ShardedCandidateCacheReader:
             scope=str(manifest["scope"]),
             image_ids=manifest_ids,
             shard_entries=list(self._shard_meta.values()),
+            cache_kind=str(manifest_ck),
+            official_test_excluded=bool(manifest["official_test_excluded"]),
         )
         if manifest.get("cache_fingerprint") != recomputed_cfp:
             raise ValueError(
@@ -2314,6 +2583,8 @@ class ShardedCandidateCacheReader:
         self.binding_contract: dict[str, Any] = dict(contract)
         self.binding_fingerprint: str = recomputed_bfp
         self.cache_fingerprint: str = recomputed_cfp
+        self.cache_kind: str = str(manifest_ck)
+        self.split_role: str = str(manifest_sr)
         self.image_ids: tuple[int, ...] = tuple(sorted(manifest_ids))
         self._lru: OrderedDict[int, dict[str, Any]] = OrderedDict()
 
@@ -2441,7 +2712,8 @@ class ShardedCandidateCacheReader:
             empty_count += int(summary["num_empty_candidate_images"])
         return {
             "verified": True,
-            "cache_kind": "dev_yolo_candidates",
+            "cache_kind": self.cache_kind,
+            "split_role": self.split_role,
             "binding_fingerprint": self.binding_fingerprint,
             "cache_fingerprint": self.cache_fingerprint,
             "shard_count": len(self._shard_meta),
@@ -2843,6 +3115,732 @@ def build_sharded_dev_detector_crop_feature_cache(
 
 
 # ---------------------------------------------------------------------------
+# 7B. Lock-Gated Official-Test Candidate & Detector-Crop Feature Cache Builders
+# ---------------------------------------------------------------------------
+
+
+def build_sharded_test_yolo_candidate_cache(
+    *,
+    annotations_dir: str | Path,
+    test_images_dir: str | Path,
+    split_path: str | Path | Mapping[str, Any],
+    output_dir: str | Path,
+    allow_official_test_eval: bool = False,
+    detector: Any = None,
+    detector_config: Optional[DetectorConfig] = None,
+    weights_path: Optional[str | Path] = None,
+    weights_dir: Optional[str | Path] = None,
+    runtime_dir: Optional[str | Path] = None,
+    shard_size: int = 512,
+    resume: bool = True,
+    expected_test_count: Optional[int] = None,
+    repo_root: str | Path = ".",
+) -> dict[str, Any]:
+    """Build a lock-gated resumable sharded YOLOv8n candidate cache on official test images.
+
+    HARD-FAILS with ``ValueError`` unless ``allow_official_test_eval=True``.
+    Strictly verifies 0 image overlap with ``fit_image_ids U dev_image_ids``.
+    """
+    if allow_official_test_eval is not True:
+        raise ValueError(
+            "build_sharded_test_yolo_candidate_cache is locked by default; "
+            "pass allow_official_test_eval=True explicitly to build official test caches."
+        )
+
+    t0 = time.perf_counter()
+    shard_sz = _checked_positive_int(shard_size, "shard_size")
+
+    from PIL import Image
+
+    split_data = load_verified_split(split_path)
+    fit_ids = split_data["fit_image_ids"]
+    dev_ids = split_data["dev_image_ids"]
+    train_union = set(fit_ids) | set(dev_ids)
+
+    test_ids, file_name_by_id, tasks_by_id, _ = _scan_test_annotations_for_images(
+        annotations_dir,
+        test_images_dir,
+        fit_image_ids=fit_ids,
+        dev_image_ids=dev_ids,
+        allow_official_test_eval=True,
+        expected_test_count=expected_test_count,
+    )
+
+    out_dir = Path(output_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    shards_dir = out_dir / "shards"
+    shards_dir.mkdir(parents=True, exist_ok=True)
+
+    if detector is None:
+        cfg = (
+            detector_config
+            if detector_config is not None
+            else DetectorConfig(
+                detector_id="yolov8n",
+                weights_name="yolov8n.pt",
+                conf=0.2,
+                iou=0.7,
+                imgsz=640,
+                max_det=300,
+                expected_weights_sha256=VERIFIED_YOLOV8N_WEIGHTS_SHA256,
+                expected_ultralytics_version=DEFAULT_PINNED_ULTRALYTICS_VERSION,
+            )
+        )
+        det_adapter = YOLOv8nDetectorAdapter(
+            config=cfg,
+            weights_path=weights_path,
+            weights_dir=weights_dir,
+            runtime_dir=runtime_dir,
+        )
+    else:
+        if not hasattr(detector, "detect_image") or not hasattr(detector, "metadata"):
+            raise TypeError(
+                "detector must implement detect_image(image_pil, image_id=...) and metadata()"
+            )
+        det_adapter = detector
+
+    det_meta = det_adapter.metadata()
+    det_settings_bound = build_detector_settings_binding(det_meta)
+    coco_fp = compute_coco_category_mapping_fingerprint()
+    prompts_fp = compute_task_prompts_fingerprint(TASK_PROMPTS)
+
+    raw_ul_ver = det_meta.get("ultralytics_version")
+    dep_versions = collect_cache_dependency_versions(
+        include_ultralytics=True,
+        ultralytics_version_override=(
+            str(raw_ul_ver).strip()
+            if raw_ul_ver is not None and str(raw_ul_ver).strip()
+            else None
+        ),
+    )
+
+    binding_contract = build_cache_binding_contract(
+        cache_kind="test_yolo_candidates",
+        split_role=OFFICIAL_TEST_SPLIT_ROLE,
+        dataset_fingerprint=split_data["dataset_fingerprint"],
+        split_fingerprint=split_data["split_fingerprint"],
+        task_prompts_fingerprint=prompts_fp,
+        crop_policy=CROP_POLICY_ID,
+        compute_dtype="float32",
+        detector_settings=det_settings_bound,
+        detector_weights_sha256=det_meta["weights_sha256"],
+        coco_category_mapping_fingerprint=coco_fp,
+        dependency_versions=dep_versions,
+        official_test_excluded=False,
+        allow_official_test_eval=True,
+    )
+    binding_fp = compute_cache_binding_fingerprint(binding_contract)
+
+    progress_path = out_dir / "shard_progress.json"
+    manifest_path = out_dir / "cache_manifest.json"
+
+    completed_shards, _ = _check_existing_resume_state(
+        output_dir=out_dir,
+        binding_contract=binding_contract,
+        binding_fingerprint=binding_fp,
+        shard_size=shard_sz,
+        sorted_image_ids=test_ids,
+        resume=resume,
+        allow_official_test_eval=True,
+    )
+
+    partitions = _partition_image_ids(test_ids, shard_sz)
+    images_root = Path(test_images_dir).resolve()
+
+    shards_built = 0
+    shards_resumed = 0
+    images_processed_this_run = 0
+    candidates_detected_this_run = 0
+
+    for shard_idx, shard_image_ids in enumerate(partitions):
+        if shard_idx in completed_shards:
+            shards_resumed += 1
+            continue
+
+        rel_path = f"shards/cand_shard_{shard_idx:04d}.json"
+        shard_path = out_dir / rel_path
+
+        images_payload: dict[str, Any] = {}
+        shard_skipped: list[dict[str, Any]] = []
+        shard_empty_ids: list[int] = []
+        shard_total_cands = 0
+
+        for img_id in shard_image_ids:
+            if img_id in train_union:
+                raise ValueError(
+                    f"Refusing to run official test YOLO detector on fit/dev image_id={img_id}"
+                )
+            fname = file_name_by_id[img_id]
+            img_path = (images_root / fname).resolve()
+            with Image.open(img_path) as raw_img:
+                rgb_img = raw_img.convert("RGB")
+                img_w, img_h = rgb_img.size
+                det_result = det_adapter.detect_image(rgb_img, image_id=img_id)
+
+            cands = list(det_result.get("candidates", []))
+            skipped = list(det_result.get("skipped_degenerate_boxes", []))
+            shard_skipped.extend(skipped)
+            if not cands:
+                shard_empty_ids.append(img_id)
+            shard_total_cands += len(cands)
+            candidates_detected_this_run += len(cands)
+            images_processed_this_run += 1
+
+            images_payload[str(img_id)] = {
+                "image_id": img_id,
+                "file_name": fname,
+                "width": int(img_w),
+                "height": int(img_h),
+                "task_ids": list(tasks_by_id[img_id]),
+                "num_candidates": len(cands),
+                "candidates": cands,
+            }
+
+        content_sha = _compute_candidate_shard_content_sha256(
+            shard_image_ids, images_payload
+        )
+        shard_doc = {
+            "schema_version": CACHE_SCHEMA_VERSION,
+            "cache_kind": "test_yolo_candidates",
+            "scope": OFFICIAL_TEST_CANDIDATE_SCOPE,
+            "split_role": OFFICIAL_TEST_SPLIT_ROLE,
+            "official_test_excluded": False,
+            "evaluation_only_locked": True,
+            "shard_index": shard_idx,
+            "binding_fingerprint": binding_fp,
+            "content_sha256": content_sha,
+            "coco_category_mapping_fingerprint": coco_fp,
+            "candidate_ordering_rule": CANDIDATE_ORDERING_RULE,
+            "image_ids": list(shard_image_ids),
+            "images": images_payload,
+            "skipped_degenerate_boxes": to_json_native(shard_skipped),
+            "summary": {
+                "num_images": len(shard_image_ids),
+                "total_candidates": shard_total_cands,
+                "empty_candidate_images": shard_empty_ids,
+                "num_empty_candidate_images": len(shard_empty_ids),
+                "total_skipped_degenerate_boxes": len(shard_skipped),
+            },
+        }
+        _atomic_write_json(shard_path, shard_doc)
+
+        shard_entry = {
+            "shard_index": shard_idx,
+            "rel_path": rel_path,
+            "sha256": sha256_file(shard_path),
+            "content_sha256": content_sha,
+            "size_bytes": int(shard_path.stat().st_size),
+            "num_images": len(shard_image_ids),
+            "total_candidates": shard_total_cands,
+            "empty_candidate_images": shard_empty_ids,
+            "num_empty_candidate_images": len(shard_empty_ids),
+            "first_image_id": shard_image_ids[0],
+            "last_image_id": shard_image_ids[-1],
+            "image_ids": list(shard_image_ids),
+            "skipped_degenerate_boxes_count": len(shard_skipped),
+            "skipped_degenerate_boxes": to_json_native(shard_skipped),
+        }
+        completed_shards[shard_idx] = shard_entry
+        shards_built += 1
+
+        progress_payload = {
+            "schema_version": CACHE_SCHEMA_VERSION,
+            "cache_kind": "test_yolo_candidates",
+            "scope": OFFICIAL_TEST_CANDIDATE_SCOPE,
+            "split_role": OFFICIAL_TEST_SPLIT_ROLE,
+            "official_test_excluded": False,
+            "evaluation_only_locked": True,
+            "binding_contract": binding_contract,
+            "binding_fingerprint": binding_fp,
+            "shard_size": shard_sz,
+            "total_shards": len(partitions),
+            "image_ids": test_ids,
+            "completed_shards": {
+                str(idx): completed_shards[idx] for idx in sorted(completed_shards)
+            },
+            "updated_utc": datetime.now(timezone.utc).isoformat(),
+        }
+        _atomic_write_json(progress_path, progress_payload)
+        _log_progress(
+            f"[test_yolo] shard {shard_idx + 1}/{len(partitions)} written "
+            f"({len(shard_image_ids)} imgs, {shard_total_cands} cands, "
+            f"{len(shard_empty_ids)} empty)"
+        )
+
+    ordered_shards = [completed_shards[i] for i in range(len(partitions))]
+    cache_fp = _compute_sharded_candidate_cache_fingerprint(
+        binding_contract=binding_contract,
+        scope=OFFICIAL_TEST_CANDIDATE_SCOPE,
+        image_ids=test_ids,
+        shard_entries=ordered_shards,
+        cache_kind="test_yolo_candidates",
+        official_test_excluded=False,
+    )
+
+    total_candidates = sum(int(e["total_candidates"]) for e in ordered_shards)
+    empty_images: list[int] = []
+    all_skipped: list[dict[str, Any]] = []
+    for entry in ordered_shards:
+        empty_images.extend(int(i) for i in entry.get("empty_candidate_images", []))
+        all_skipped.extend(entry.get("skipped_degenerate_boxes", []))
+    empty_images.sort()
+
+    shard_bytes_total = sum(int(e["size_bytes"]) for e in ordered_shards)
+    progress_bytes = int(progress_path.stat().st_size) if progress_path.is_file() else 0
+    wall_seconds = max(time.perf_counter() - t0, 1e-9)
+
+    manifest: dict[str, Any] = {
+        "schema_version": CACHE_SCHEMA_VERSION,
+        "created_utc": datetime.now(timezone.utc).isoformat(),
+        "cache_kind": "test_yolo_candidates",
+        "scope": OFFICIAL_TEST_CANDIDATE_SCOPE,
+        "split_role": OFFICIAL_TEST_SPLIT_ROLE,
+        "official_test_excluded": False,
+        "evaluation_only_locked": True,
+        "fit_dev_overlap_count": 0,
+        "silent_whole_image_fallback_used": False,
+        "dataset_fingerprint": split_data["dataset_fingerprint"],
+        "split_fingerprint": split_data["split_fingerprint"],
+        "coco_category_mapping_fingerprint": coco_fp,
+        "candidate_ordering_rule": CANDIDATE_ORDERING_RULE,
+        "binding_contract": binding_contract,
+        "binding_fingerprint": binding_fp,
+        "cache_fingerprint": cache_fp,
+        "detector": det_meta,
+        "shard_size": shard_sz,
+        "num_images": len(test_ids),
+        "num_shards": len(ordered_shards),
+        "image_ids": test_ids,
+        "summary": {
+            "num_images": len(test_ids),
+            "total_candidates": total_candidates,
+            "empty_candidate_images": empty_images,
+            "num_empty_candidate_images": len(empty_images),
+            "empty_candidate_rate": round(len(empty_images) / len(test_ids), 6),
+            "total_skipped_degenerate_boxes": len(all_skipped),
+            "mean_candidates_per_image": round(total_candidates / len(test_ids), 6),
+        },
+        "skipped_degenerate_boxes": all_skipped,
+        "shards": ordered_shards,
+        "timing": {
+            "wall_clock_seconds": round(wall_seconds, 6),
+            "shards_built": shards_built,
+            "shards_resumed": shards_resumed,
+            "images_processed_this_run": images_processed_this_run,
+            "candidates_detected_this_run": candidates_detected_this_run,
+            "images_per_second": round(images_processed_this_run / wall_seconds, 4),
+            "candidates_per_second": round(
+                candidates_detected_this_run / wall_seconds, 4
+            ),
+        },
+        "git": collect_git_state(repo_root=repo_root),
+        "environment": collect_environment(),
+    }
+
+    return _write_manifest_with_exact_storage_usage(
+        manifest_path,
+        manifest,
+        shard_bytes_total=shard_bytes_total,
+        task_prompts_bytes=0,
+        progress_bytes=progress_bytes,
+        shard_count=len(ordered_shards),
+        storage_dtype=None,
+    )
+
+
+def build_sharded_test_detector_crop_feature_cache(
+    *,
+    candidate_cache_dir: str | Path,
+    test_images_dir: str | Path,
+    split_path: str | Path | Mapping[str, Any],
+    output_dir: str | Path,
+    allow_official_test_eval: bool = False,
+    encoder: Any = None,
+    encoder_model: Optional[str] = None,
+    encoder_pretrained: Optional[str] = None,
+    feature_dim: Optional[int] = None,
+    preprocessing_id: str = DEFAULT_PREPROCESSING_ID,
+    storage_dtype: str = DEFAULT_STORAGE_DTYPE,
+    shard_size: int = 512,
+    batch_size: int = 64,
+    resume: bool = True,
+    device: Optional[str] = None,
+    strict_candidate_dependencies: bool = True,
+    repo_root: str | Path = ".",
+) -> dict[str, Any]:
+    """Build a lock-gated resumable sharded official-test detector-crop feature cache.
+
+    HARD-FAILS with ``ValueError`` unless ``allow_official_test_eval=True``.
+    """
+    if allow_official_test_eval is not True:
+        raise ValueError(
+            "build_sharded_test_detector_crop_feature_cache is locked by default; "
+            "pass allow_official_test_eval=True explicitly to build official test feature caches."
+        )
+
+    t0 = time.perf_counter()
+    if storage_dtype not in VALID_STORAGE_DTYPES:
+        raise ValueError(
+            f"storage_dtype must be one of {sorted(VALID_STORAGE_DTYPES)}, got {storage_dtype!r}"
+        )
+    shard_sz = _checked_positive_int(shard_size, "shard_size")
+    batch_sz = _checked_positive_int(batch_size, "batch_size")
+
+    from PIL import Image
+    import torch
+    from .encoders import assert_module_frozen, compute_module_weights_sha256
+
+    torch_storage_dtype = torch.float16 if storage_dtype == "float16" else torch.float32
+
+    split_data = load_verified_split(split_path)
+    train_union = set(split_data["fit_image_ids"]) | set(split_data["dev_image_ids"])
+
+    cand_reader = ShardedCandidateCacheReader(
+        candidate_cache_dir,
+        expected_contract={
+            "cache_kind": "test_yolo_candidates",
+            "split_role": OFFICIAL_TEST_SPLIT_ROLE,
+            "official_test_excluded": False,
+            "evaluation_only_locked": True,
+            "dataset_fingerprint": split_data["dataset_fingerprint"],
+            "split_fingerprint": split_data["split_fingerprint"],
+        },
+        strict_dependencies=strict_candidate_dependencies,
+        allow_official_test_eval=True,
+    )
+    test_ids = sorted(cand_reader.image_ids)
+    overlap = sorted(set(test_ids) & train_union)
+    if overlap:
+        raise ValueError(
+            f"Official test candidate cache overlaps fit/dev split ({len(overlap)} images, e.g. {overlap[:5]})"
+        )
+    cand_reader.verify_all_shards()
+
+    prompts_fp = compute_task_prompts_fingerprint(TASK_PROMPTS)
+    enc, resolved_model, resolved_pretrained, resolved_dim, weights_sha_before = (
+        _resolve_encoder(
+            encoder=encoder,
+            encoder_model=encoder_model,
+            encoder_pretrained=encoder_pretrained,
+            feature_dim=feature_dim,
+            device=device,
+        )
+    )
+
+    cand_contract = cand_reader.binding_contract
+    cand_ultralytics_ver = cand_contract["dependency_versions"].get("ultralytics")
+    dep_versions = collect_cache_dependency_versions(
+        include_ultralytics=True,
+        ultralytics_version_override=cand_ultralytics_ver,
+    )
+
+    binding_contract = build_cache_binding_contract(
+        cache_kind="test_detector_crop_features",
+        split_role=OFFICIAL_TEST_SPLIT_ROLE,
+        dataset_fingerprint=split_data["dataset_fingerprint"],
+        split_fingerprint=split_data["split_fingerprint"],
+        task_prompts_fingerprint=prompts_fp,
+        encoder_model=resolved_model,
+        encoder_pretrained=resolved_pretrained,
+        encoder_weights_sha256=weights_sha_before,
+        feature_dim=resolved_dim,
+        preprocessing_id=preprocessing_id,
+        crop_policy=CROP_POLICY_ID,
+        storage_dtype=storage_dtype,
+        compute_dtype="float32",
+        detector_settings=cand_contract["detector_settings"],
+        detector_weights_sha256=cand_contract["detector_weights_sha256"],
+        coco_category_mapping_fingerprint=cand_contract[
+            "coco_category_mapping_fingerprint"
+        ],
+        candidate_cache_fingerprint=cand_reader.cache_fingerprint,
+        dependency_versions=dep_versions,
+        official_test_excluded=False,
+        allow_official_test_eval=True,
+    )
+    binding_fp = compute_cache_binding_fingerprint(binding_contract)
+
+    out_dir = Path(output_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    shards_dir = out_dir / "shards"
+    shards_dir.mkdir(parents=True, exist_ok=True)
+    progress_path = out_dir / "shard_progress.json"
+    manifest_path = out_dir / "cache_manifest.json"
+
+    completed_shards, existing_prompt_sha = _check_existing_resume_state(
+        output_dir=out_dir,
+        binding_contract=binding_contract,
+        binding_fingerprint=binding_fp,
+        shard_size=shard_sz,
+        sorted_image_ids=test_ids,
+        resume=resume,
+        allow_official_test_eval=True,
+    )
+
+    prompt_path, prompt_sha, prompt_bytes = _export_or_verify_task_prompt_features(
+        output_dir=out_dir,
+        encoder=enc,
+        encoder_model=resolved_model,
+        encoder_pretrained=resolved_pretrained,
+        encoder_weights_sha256=weights_sha_before,
+        feature_dim=resolved_dim,
+        prompts_fp=prompts_fp,
+        resume=resume,
+        existing_sha256=existing_prompt_sha,
+    )
+    task_prompt_meta = {
+        "rel_path": "task_prompt_features.pt",
+        "sha256": prompt_sha,
+        "size_bytes": prompt_bytes,
+        "dtype": "float32",
+        "num_tasks": len(TASK_NUMBERS),
+        "task_prompts_fingerprint": prompts_fp,
+    }
+
+    images_root = Path(test_images_dir).resolve()
+    if not images_root.is_dir():
+        raise FileNotFoundError(f"test_images_dir not found: {images_root}")
+
+    partitions = _partition_image_ids(test_ids, shard_sz)
+    shards_built = 0
+    shards_resumed = 0
+    images_processed_this_run = 0
+    crops_encoded_this_run = 0
+
+    for shard_idx, shard_image_ids in enumerate(partitions):
+        if shard_idx in completed_shards:
+            shards_resumed += 1
+            continue
+
+        rel_path = f"shards/shard_{shard_idx:04d}.pt"
+        shard_path = out_dir / rel_path
+
+        shard_boxes: list[list[float]] = []
+        shard_feats_chunks: list[Any] = []
+        image_offsets: list[int] = [0]
+        shard_skipped: list[dict[str, Any]] = []
+        empty_images_in_shard: list[int] = []
+
+        for img_id in shard_image_ids:
+            rec = cand_reader.get_image_record(img_id)
+            fname = rec["file_name"]
+            img_path = (images_root / fname).resolve()
+            if not img_path.is_relative_to(images_root):
+                raise ValueError(f"Image path escapes test_images_dir: {fname!r}")
+            if not img_path.is_file():
+                raise FileNotFoundError(
+                    f"Referenced test image missing on disk (image_id={img_id}): {img_path}"
+                )
+
+            cands = rec["candidates"]
+            if not cands:
+                empty_images_in_shard.append(img_id)
+                image_offsets.append(len(shard_boxes))
+                images_processed_this_run += 1
+                continue
+
+            unique_box_keys = sorted({_exact_bbox_key(c["bbox"]) for c in cands})
+            crops = []
+            valid_boxes: list[list[float]] = []
+
+            with Image.open(img_path) as raw_img:
+                rgb_img = raw_img.convert("RGB")
+                for box_key in unique_box_keys:
+                    crop, skip_rec = crop_box_xywh(
+                        rgb_img,
+                        box_key,
+                        category_id=0,
+                        task_id=None,
+                        image_id=img_id,
+                        annotation_id=None,
+                    )
+                    if skip_rec is not None:
+                        shard_skipped.append(skip_rec)
+                        continue
+                    crops.append(crop)
+                    valid_boxes.append(list(box_key))
+
+            if crops:
+                with torch.no_grad():
+                    for start in range(0, len(crops), batch_sz):
+                        batch_crops = crops[start : start + batch_sz]
+                        feats_fp32 = (
+                            enc.encode_crops(batch_crops)
+                            .detach()
+                            .to(device="cpu", dtype=torch.float32)
+                        )
+                        if tuple(feats_fp32.shape) != (len(batch_crops), resolved_dim):
+                            raise RuntimeError(
+                                f"Encoder returned unexpected shape {tuple(feats_fp32.shape)}"
+                            )
+                        if not bool(torch.isfinite(feats_fp32).all()):
+                            raise RuntimeError(
+                                f"Frozen encoder produced non-finite detector-crop embeddings for test image_id={img_id}"
+                            )
+                        feats_stored = feats_fp32.to(dtype=torch_storage_dtype).contiguous()
+                        if not bool(torch.isfinite(feats_stored).all()):
+                            raise RuntimeError(
+                                f"Storage dtype cast ({storage_dtype}) produced non-finite "
+                                f"detector-crop embeddings for test image_id={img_id}"
+                            )
+                        shard_feats_chunks.append(feats_stored)
+
+                shard_boxes.extend(valid_boxes)
+                crops_encoded_this_run += len(valid_boxes)
+
+            image_offsets.append(len(shard_boxes))
+            images_processed_this_run += 1
+
+        if shard_feats_chunks:
+            shard_features = torch.cat(shard_feats_chunks, dim=0).contiguous()
+        else:
+            shard_features = torch.zeros(
+                (0, resolved_dim), dtype=torch_storage_dtype
+            ).contiguous()
+
+        shard_payload = {
+            "schema_version": CACHE_SCHEMA_VERSION,
+            "cache_kind": "test_detector_crop_features",
+            "split_role": OFFICIAL_TEST_SPLIT_ROLE,
+            "shard_index": shard_idx,
+            "binding_fingerprint": binding_fp,
+            "candidate_cache_fingerprint": cand_reader.cache_fingerprint,
+            "storage_dtype": storage_dtype,
+            "feature_dim": int(resolved_dim),
+            "image_ids": list(shard_image_ids),
+            "image_offsets": image_offsets,
+            "boxes": shard_boxes,
+            "features": shard_features,
+            "skipped_degenerate_boxes": to_json_native(shard_skipped),
+        }
+        _atomic_torch_save(shard_path, shard_payload)
+
+        shard_entry = {
+            "shard_index": shard_idx,
+            "rel_path": rel_path,
+            "sha256": sha256_file(shard_path),
+            "size_bytes": int(shard_path.stat().st_size),
+            "num_images": len(shard_image_ids),
+            "num_boxes": len(shard_boxes),
+            "empty_candidate_images": empty_images_in_shard,
+            "num_empty_candidate_images": len(empty_images_in_shard),
+            "first_image_id": shard_image_ids[0],
+            "last_image_id": shard_image_ids[-1],
+            "image_ids": list(shard_image_ids),
+            "skipped_degenerate_boxes_count": len(shard_skipped),
+            "skipped_degenerate_boxes": to_json_native(shard_skipped),
+        }
+        completed_shards[shard_idx] = shard_entry
+        shards_built += 1
+
+        progress_payload = {
+            "schema_version": CACHE_SCHEMA_VERSION,
+            "cache_kind": "test_detector_crop_features",
+            "split_role": OFFICIAL_TEST_SPLIT_ROLE,
+            "official_test_excluded": False,
+            "evaluation_only_locked": True,
+            "binding_contract": binding_contract,
+            "binding_fingerprint": binding_fp,
+            "candidate_cache_fingerprint": cand_reader.cache_fingerprint,
+            "shard_size": shard_sz,
+            "total_shards": len(partitions),
+            "image_ids": test_ids,
+            "task_prompt_features": task_prompt_meta,
+            "completed_shards": {
+                str(idx): completed_shards[idx] for idx in sorted(completed_shards)
+            },
+            "updated_utc": datetime.now(timezone.utc).isoformat(),
+        }
+        _atomic_write_json(progress_path, progress_payload)
+        _log_progress(
+            f"[test_det_feats] shard {shard_idx + 1}/{len(partitions)} written "
+            f"({len(shard_image_ids)} imgs, {len(shard_boxes)} unique crops)"
+        )
+
+    assert_module_frozen(enc.module)
+    weights_sha_after = compute_module_weights_sha256(enc.module)
+    if weights_sha_before != weights_sha_after:
+        raise RuntimeError(
+            f"Frozen encoder weights mutated during official test feature cache build: "
+            f"{weights_sha_before} != {weights_sha_after}"
+        )
+
+    ordered_shards = [completed_shards[i] for i in range(len(partitions))]
+    all_skipped: list[dict[str, Any]] = []
+    empty_images: list[int] = []
+    for entry in ordered_shards:
+        all_skipped.extend(entry.get("skipped_degenerate_boxes", []))
+        empty_images.extend(int(i) for i in entry.get("empty_candidate_images", []))
+    empty_images.sort()
+
+    total_boxes = sum(int(e["num_boxes"]) for e in ordered_shards)
+    shard_bytes_total = sum(int(e["size_bytes"]) for e in ordered_shards)
+    progress_bytes = int(progress_path.stat().st_size) if progress_path.is_file() else 0
+    wall_seconds = max(time.perf_counter() - t0, 1e-9)
+
+    manifest: dict[str, Any] = {
+        "schema_version": CACHE_SCHEMA_VERSION,
+        "created_utc": datetime.now(timezone.utc).isoformat(),
+        "cache_kind": "test_detector_crop_features",
+        "split_role": OFFICIAL_TEST_SPLIT_ROLE,
+        "official_test_excluded": False,
+        "evaluation_only_locked": True,
+        "fit_dev_overlap_count": 0,
+        "silent_whole_image_fallback_used": False,
+        "dataset_fingerprint": split_data["dataset_fingerprint"],
+        "split_fingerprint": split_data["split_fingerprint"],
+        "task_prompts_fingerprint": prompts_fp,
+        "candidate_cache_dir": str(Path(candidate_cache_dir).resolve()),
+        "candidate_cache_fingerprint": cand_reader.cache_fingerprint,
+        "candidate_cache_binding_fingerprint": cand_reader.binding_fingerprint,
+        "binding_contract": binding_contract,
+        "binding_fingerprint": binding_fp,
+        "encoder": {
+            "model_name": resolved_model,
+            "pretrained": resolved_pretrained,
+            "feature_dim": int(resolved_dim),
+            "weights_sha256_before": weights_sha_before,
+            "weights_sha256_after": weights_sha_after,
+            "encoder_frozen_verified": True,
+            "device": str(getattr(enc, "device", device or "cpu")),
+        },
+        "shard_size": shard_sz,
+        "batch_size": batch_sz,
+        "num_images": len(test_ids),
+        "num_shards": len(ordered_shards),
+        "total_boxes": total_boxes,
+        "num_empty_candidate_images": len(empty_images),
+        "empty_candidate_images": empty_images,
+        "image_ids": test_ids,
+        "task_prompt_features": task_prompt_meta,
+        "shards": ordered_shards,
+        "skipped_degenerate_boxes_count": len(all_skipped),
+        "skipped_degenerate_boxes": all_skipped,
+        "timing": {
+            "wall_clock_seconds": round(wall_seconds, 6),
+            "shards_built": shards_built,
+            "shards_resumed": shards_resumed,
+            "images_processed_this_run": images_processed_this_run,
+            "crops_encoded_this_run": crops_encoded_this_run,
+            "images_per_second": round(images_processed_this_run / wall_seconds, 4),
+            "crops_per_second": round(crops_encoded_this_run / wall_seconds, 4),
+        },
+        "git": collect_git_state(repo_root=repo_root),
+        "environment": collect_environment(),
+    }
+
+    return _write_manifest_with_exact_storage_usage(
+        manifest_path,
+        manifest,
+        shard_bytes_total=shard_bytes_total,
+        task_prompts_bytes=prompt_bytes,
+        progress_bytes=progress_bytes,
+        shard_count=len(ordered_shards),
+        storage_dtype=storage_dtype,
+    )
+
+
+# ---------------------------------------------------------------------------
 # 8. Bounded Online vs. Cached Feature & Score Parity Verifier (Req 5)
 # ---------------------------------------------------------------------------
 
@@ -2950,11 +3948,12 @@ def verify_online_vs_cached_parity(
     *,
     feature_cache_dir: str | Path,
     annotations_dir: str | Path,
-    train_images_dir: str | Path,
+    train_images_dir: Optional[str | Path] = None,
     split_path: str | Path | Mapping[str, Any],
     encoder: Any,
     output_path: Optional[str | Path] = None,
     candidate_cache_dir: Optional[str | Path] = None,
+    test_images_dir: Optional[str | Path] = None,
     sample_images: int = 16,
     seed: int = 42,
     feature_atol: Optional[float] = None,
@@ -2962,6 +3961,7 @@ def verify_online_vs_cached_parity(
     device: Optional[str] = None,
     raise_on_failure: bool = True,
     strict_dependencies: bool = True,
+    allow_official_test_eval: bool = False,
 ) -> dict[str, Any]:
     """Verify bounded online-vs-cached feature & head-score parity with dtype-aware tolerances."""
     t0 = time.perf_counter()
@@ -2980,12 +3980,17 @@ def verify_online_vs_cached_parity(
     reader = ShardedFeatureCacheReader(
         feature_cache_dir,
         expected_contract={
-            "official_test_excluded": True,
             "dataset_fingerprint": split_data["dataset_fingerprint"],
             "split_fingerprint": split_data["split_fingerprint"],
         },
         strict_dependencies=strict_dependencies,
+        allow_official_test_eval=allow_official_test_eval,
     )
+    is_official_test = reader.split_role == OFFICIAL_TEST_SPLIT_ROLE
+    if is_official_test and allow_official_test_eval is not True:
+        raise ValueError(
+            "Official test parity verification is locked unless allow_official_test_eval=True"
+        )
 
     assert_module_frozen(encoder.module)
     encoder_sha_before = compute_module_weights_sha256(encoder.module)
@@ -3000,23 +4005,32 @@ def verify_online_vs_cached_parity(
             f"cache feature_dim={reader.feature_dim}"
         )
 
-    is_detector_cache = reader.cache_kind == "dev_detector_crop_features"
+    is_detector_cache = reader.cache_kind in (
+        "dev_detector_crop_features",
+        "test_detector_crop_features",
+    )
     cand_reader: Optional[ShardedCandidateCacheReader] = None
     if is_detector_cache:
         if candidate_cache_dir is None:
             raise ValueError(
-                "candidate_cache_dir is required when verifying a dev_detector_crop_features cache"
+                f"candidate_cache_dir is required when verifying a {reader.cache_kind} cache"
             )
+        expected_cand_contract: dict[str, Any] = {
+            "cache_kind": (
+                "test_yolo_candidates" if is_official_test else "dev_yolo_candidates"
+            ),
+            "split_role": OFFICIAL_TEST_SPLIT_ROLE if is_official_test else "dev",
+            "official_test_excluded": not is_official_test,
+            "dataset_fingerprint": split_data["dataset_fingerprint"],
+            "split_fingerprint": split_data["split_fingerprint"],
+        }
+        if is_official_test:
+            expected_cand_contract["evaluation_only_locked"] = True
         cand_reader = ShardedCandidateCacheReader(
             candidate_cache_dir,
-            expected_contract={
-                "cache_kind": "dev_yolo_candidates",
-                "split_role": "dev",
-                "official_test_excluded": True,
-                "dataset_fingerprint": split_data["dataset_fingerprint"],
-                "split_fingerprint": split_data["split_fingerprint"],
-            },
+            expected_contract=expected_cand_contract,
             strict_dependencies=strict_dependencies,
+            allow_official_test_eval=allow_official_test_eval,
         )
         if cand_reader.cache_fingerprint != reader.binding_contract["candidate_cache_fingerprint"]:
             raise ValueError(
@@ -3041,10 +4055,35 @@ def verify_online_vs_cached_parity(
     torch_device = torch.device(resolved_device)
 
     cached_ids = list(reader.image_ids)
-    file_name_by_id, tasks_by_id, gt_boxes_by_image = _scan_train_annotations_for_images(
-        annotations_dir, train_images_dir, cached_ids
-    )
-    images_root = Path(train_images_dir).resolve()
+    if is_official_test:
+        resolved_images_dir = (
+            test_images_dir if test_images_dir is not None else train_images_dir
+        )
+        if resolved_images_dir is None:
+            raise ValueError(
+                "test_images_dir (or train_images_dir) must be provided for official_test parity verification"
+            )
+        test_ids, file_name_by_id, tasks_by_id, gt_boxes_by_image = (
+            _scan_test_annotations_for_images(
+                annotations_dir,
+                resolved_images_dir,
+                fit_image_ids=split_data["fit_image_ids"],
+                dev_image_ids=split_data["dev_image_ids"],
+                allow_official_test_eval=True,
+            )
+        )
+        if sorted(cached_ids) != sorted(test_ids):
+            raise ValueError(
+                "Official test feature cache image_ids do not match task_{1..14}_test.json"
+            )
+        images_root = Path(resolved_images_dir).resolve()
+    else:
+        if train_images_dir is None:
+            raise ValueError("train_images_dir must be provided for fit/dev parity verification")
+        file_name_by_id, tasks_by_id, gt_boxes_by_image = _scan_train_annotations_for_images(
+            annotations_dir, train_images_dir, cached_ids
+        )
+        images_root = Path(train_images_dir).resolve()
 
     pos_ids: set[int] = set()
     neg_only_ids: set[int] = set()
@@ -3310,8 +4349,9 @@ def verify_online_vs_cached_parity(
             "schema_version": CACHE_SCHEMA_VERSION,
             "created_utc": datetime.now(timezone.utc).isoformat(),
             "passed": passed,
-            "official_test_excluded": True,
+            "official_test_excluded": not is_official_test,
             "official_test_evaluated": False,
+            **({"evaluation_only_locked": True} if is_official_test else {}),
             "cache_kind": reader.cache_kind,
             "split_role": reader.split_role,
             "feature_cache_dir": str(Path(feature_cache_dir).resolve()),

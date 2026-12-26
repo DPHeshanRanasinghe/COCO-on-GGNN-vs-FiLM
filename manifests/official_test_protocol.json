@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0",
+  "protocol_status": "locked_pending_execution",
+  "retraining_performed": false,
+  "test_based_checkpoint_selection": false,
+  "threshold_tuning_performed": false,
+  "abstain_below": null,
+  "architecture_changes": false,
+  "supported_task_interface": "14_coco_tasks_benchmark_prompts_only",
+  "training_provenance": {
+    "trained_on_split": "fit_subset_24243_images_not_full_official_train",
+    "split_file": "manifests/grouped_split_seed42.json",
+    "split_fingerprint": "e5648f4c2bc934b8aae48aa332ca4915bcf3dcf9e50bfb4b600425233ebe89cc",
+    "dataset_fingerprint": "0f6f03f350bd62b2a5c302c58e148ec6ab5d1fef441f37882bc3a6d34aab2def",
+    "task_prompts_fingerprint": "a154a113877bcf92cd8e74f80e6d54dc833e0892bfdd16cec5cbbeceb66a9036",
+    "fit_unique_images": 24243,
+    "dev_unique_images": 6061,
+    "official_test_unique_images": 9505,
+    "epochs": 3,
+    "selection_rule": "dev_detector_macro_ap50 (tie-break: higher_macro_ap_coco_then_lower_epoch)"
+  },
+  "locked_checkpoints": {
+    "legacy_s1_film": {
+      "config_path": "configs/legacy_s1_film.json",
+      "selected_epoch": 3,
+      "archive_path": "baseline_3epoch/legacy_s1_film/checkpoints/best_dev.pt",
+      "size_bytes": 8317056,
+      "sha256": "db625f023f69ff45bbecd414a538fed2a152ec8e3b6e399eefd791e1b970c1f0",
+      "source_commit": "b16ac6fc887016cd2fe5ba8100cfe2144817b442"
+    },
+    "legacy_s1_ggnn": {
+      "config_path": "configs/legacy_s1_ggnn.json",
+      "selected_epoch": 3,
+      "archive_path": "baseline_3epoch/legacy_s1_ggnn/checkpoints/best_dev.pt",
+      "size_bytes": 10286568,
+      "sha256": "7e1f236bece2e6024afc29c4e68779dae34e3d61f3c516a3186e69fb7cb893ec",
+      "source_commit": "b16ac6fc887016cd2fe5ba8100cfe2144817b442"
+    }
+  },
+  "frozen_dependencies_and_weights": {
+    "encoder_model": "MobileCLIP-S1",
+    "encoder_pretrained": "datacompdr",
+    "encoder_weights_sha256": "746742d3efe1d17f7dd157d8d2e9f3b171df5173ac891a60f0b9f76e638cc7b9",
+    "detector_model": "yolov8n.pt",
+    "detector_weights_sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36",
+    "ultralytics_version": "8.3.100",
+    "detector_settings": {
+      "conf": 0.2,
+      "iou": 0.7,
+      "imgsz": 640,
+      "max_det": 300,
+      "agnostic_nms": false,
+      "half": false,
+      "classes": null
+    },
+    "storage_dtype": "float32"
+  }
+}

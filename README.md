@@ -1,388 +1,154 @@
-# Task-Aware Object Detection
-### YOLOv8n + MobileCLIP + GGNN / FiLM
+# Task-Aware Object Detection on COCO-Tasks
 
-A novel **task-aware object detection pipeline** built on the COCO-Tasks dataset. Given an image and a natural language task description (e.g. *"serve wine"*), the system identifies and highlights the most suitable object in the scene for that task.
+### Legacy FiLM and GGNN Architectures Reproduced Under a Controlled Train/Dev Protocol
 
-This work extends the reference paper *"What Object Should I Use? — Task Driven Object Detection"* (Sawatzky et al., 2019) by replacing the heavy ResNet101 + fixed-task GGNN pipeline with a lightweight, language-aware architecture suitable for edge deployment.
+This repository provides a reproducible, contract-verified benchmark of the legacy **FiLM** (`690,177` parameters) and **GGNN** (`854,529` parameters) task-conditioned scoring heads paired with a frozen **MobileCLIP-S1** (`datacompdr`) visual-text encoder and pinned **YOLOv8n** (`ultralytics==8.3.100`) proposals on **COCO-Tasks**.
 
----
-
-## Repository Structure
-
-```
-├── GGNN/
-│   ├── train.py          # Training script — YOLOv8n + MobileCLIP + GGNN
-│   ├── test.py           # Evaluation script — mAP@0.5 on all 14 tasks
-│   |── Notebook.ipynb    # Kaggle notebook with full run
-│   └── Outputs/
-│
-├── FiLM/
-│   ├── train.py          # Training script — YOLOv8n + MobileCLIP + FiLM
-│   ├── test.py           # Evaluation script — mAP@0.5 on all 14 tasks
-│   ├── Notebook.ipynb    # Kaggle notebook with full run
-│   └── Outputs/
-│  
-│
-└── README.md
-```
+> **Framing Note:** This is a controlled architectural reproduction under a leakage-free train/dev split, pinned dependencies, and verified `float32` feature caches — **not** an exact reproduction of earlier historical scores (which were trained on all `30,304` official training images and evaluated directly on official test without archived provenance). Single-factor FiLM research ablations (Variant B negative-pair retention and Variant C external-only confidence) are preserved separately on branch `research/film-ggnn-ablation-bc`.
 
 ---
 
-## Dataset
+## Supported Task Interface
 
-| Dataset | Description |
-|---------|-------------|
-| COCO 2014 (train2014, val2014) | Base images — ~330K images, 80 categories |
-| COCO-Tasks Annotations | 14 task-specific annotation files (train + test per task) |
+This benchmark supports and evaluates **only the 14 COCO-Tasks benchmark prompts** (`supported_task_interface: "14_coco_tasks_benchmark_prompts_only"`), listed in [docs/PROTOCOL.md](docs/PROTOCOL.md):
+1. *step on something to reach the top of a shelf*
+2. *sit comfortably*
+3. *place flowers in something*
+4. *get potatoes out of fire*
+5. *water a plant*
+6. *get lemon out of tea*
+7. *dig a hole*
+8. *open a bottle of beer*
+9. *open a parcel*
+10. *serve wine*
+11. *pour sugar*
+12. *smear butter*
+13. *extinguish fire*
+14. *pound a carpet*
 
-**Annotation format:**
-- `category_id = 1` → preferred object for the task
-- `category_id = 0` → non-preferred object
-- `bbox = [x, y, w, h]` (COCO xywh format)
-
-**14 Tasks defined in the dataset:**
-
-| ID | Task |
-|----|------|
-| 1 | Step on something to reach the top of a shelf |
-| 2 | Sit comfortably |
-| 3 | Place flowers in something |
-| 4 | Get potatoes out of fire |
-| 5 | Water a plant |
-| 6 | Get lemon out of tea |
-| 7 | Dig a hole |
-| 8 | Open a bottle of beer |
-| 9 | Open a parcel |
-| 10 | Serve wine |
-| 11 | Pour sugar |
-| 12 | Smear butter |
-| 13 | Extinguish fire |
-| 14 | Pound a carpet |
+Although MobileCLIP accepts arbitrary text strings at the API level, **arbitrary free-form natural language instructions have NOT been validated** in this benchmark and no open-vocabulary generalization claims are made.
 
 ---
 
-## Pipeline Overview
+## Split Roles & Provenance
 
-Both GGNN and FiLM variants share the same first two stages and differ only in the reasoning module:
+All controlled experiments use the deterministic image-ID-grouped 80/20 partition of the official COCO-Tasks training set ([manifests/grouped_split_seed42.json](manifests/grouped_split_seed42.json), `split_fingerprint=e5648f4c...`, `dataset_fingerprint=0f6f03f3...`):
 
-```
-┌─────────────────────────────────────────────────────┐
-│                  SHARED PIPELINE                    │
-│                                                     │
-│  Image ──► YOLOv8n ──► Detected object boxes        │
-│                              │                      │
-│                    Crop each object                 │
-│                              │                      │
-│               MobileCLIP Image Encoder              │
-│               image features [N × 512]              │
-│                              │                      │
-│  Task Text ──► MobileCLIP Text Encoder              │
-│                text embedding [512]                 │
-│                                                     │
-└──────────────────────┬──────────────────────────────┘
-                       │
-          ┌────────────┴────────────┐
-          ▼                         ▼
-   ┌─────────────┐           ┌─────────────┐
-   │    GGNN     │           │    FiLM     │
-   │  (graph     │           │  (feature   │
-   │  reasoning) │           │  modulation)│
-   └──────┬──────┘           └──────┬──────┘
-          │                         │
-          └────────────┬────────────┘
-                       ▼
-            Suitability score per object
-                       │
-            Best object → Bounding box
-```
+| Split Role | Source Images | Unique Images | Task-Image Pairs | Purpose & Policy |
+|---|---|---|---|---|
+| **Fit** | COCO `train2014` | `24,243` | `40,434` declared (`20,445` positive) | Legacy heads train strictly on the `20,445` positive fit pairs (`retain_negative_pairs=false`). |
+| **Dev** | COCO `train2014` | `6,061` | `9,966` (`5,116` pos / `4,826` neg-only / `24` ann-free) | Model comparison & best-epoch selection (`dev_detector_macro_ap50`); zero image-ID overlap with fit or official test. |
+| **Official Test** | COCO `val2014` | `9,505` | `12,600` | Untouched during training/selection; locked for one-shot fixed-protocol evaluation ([manifests/official_test_protocol.json](manifests/official_test_protocol.json)). |
 
----
-
-## GGNN Architecture
-
-**Gated Graph Neural Network** — reasons about all objects in the scene collectively. Each object is a graph node; information flows between all nodes through GRU-based message passing.
-
-```
-Input: fused features [N, 1024]  (image_feat ‖ text_feat per object)
-       detection confidences [N]
-
-Step 1 — Init projection:
-    h⁰ = ReLU(Linear(1024 → 256))        [N, 256]
-
-Step 2 — Message passing (T=3 iterations):
-    For each step t:
-        weighted = h^t × det_conf         [N, 256]
-        agg      = Linear(Σ weighted - self_weighted)
-        h^(t+1) = GRUCell(agg, h^t)
-
-Step 3 — Output:
-    scores = Sigmoid(MLP([h⁰ ‖ h^T]))    [N]
-```
-
-**Key property:** GGNN explicitly models *scene context* — the score of each object depends on what other objects are present. If both a wine glass and a cup are detected, GGNN learns to prefer the wine glass for "serve wine."
-
-**Parameters:** ~854,529
-
----
-
-## FiLM Architecture
-
-**Feature-wise Linear Modulation** — conditions image features on the task text using learned scale (γ) and shift (β) parameters. No graph, no iterations — a single forward pass.
-
-```
-Input: image features [N, 512]
-       text embedding [512]
-       detection confidences [N]
-
-Step 1 — FiLM Generator (text → γ, β):
-    γ = Linear(512→256) → ReLU → Linear(256→512)
-    β = Linear(512→256) → ReLU → Linear(256→512)
-
-Step 2 — Feature Modulation:
-    modulated = γ ⊙ image_features + β    [N, 512]
-    modulated = modulated × det_conf       (confidence weighting)
-
-Step 3 — Scoring MLP:
-    scores = Sigmoid(Linear → ReLU → Linear → ReLU → Linear)  [N]
-```
-
-**Key property:** FiLM leverages MobileCLIP's pre-trained vision-language alignment. The γ and β parameters directly warp the visual feature space towards the task semantics — no task-specific training data needed for language understanding.
-
-**Parameters:** ~690,177
-
----
-
-## Key Differences from Reference Paper
-
-| Aspect | Reference Paper | This Work |
-|--------|----------------|-----------|
-| Detector | Faster R-CNN | **YOLOv8n** (faster, lighter) |
-| Visual backbone | ResNet-101 (44.5M params) | **MobileCLIP-S1** (language-aware) |
-| Task input | Fixed integer ID (1–14) | **Free text sentence** (any prompt) |
-| Reasoning | GGNN (ResNet features only) | **GGNN / FiLM** (vision + language fused) |
-| Language understanding | None | **MobileCLIP text encoder** |
-| Edge compatibility | ❌ Heavy | ✅ Lightweight |
+> **Important:** The verified Stage-3B checkpoints (`legacy_s1_film` and `legacy_s1_ggnn`) were trained on the **`24,243`-image fit subset** (`fit_subset_24243_images_not_full_official_train`), **not** on the full `30,304`-image official training set.
 
 ---
 
 ## Results
 
-### mAP@0.5 — All 14 Tasks
+All results are strictly separated by evaluation split and provenance class. Full machine-readable dev evidence lives in [manifests/legacy_baseline_evidence.json](manifests/legacy_baseline_evidence.json).
 
-| Task | Task Description | Paper GGNN | Our GGNN | Our FiLM |
-|------|-----------------|-----------|---------|---------|
-| 1 | Step on something | 0.3439 | 0.3099 | 0.3215 |
-| 2 | Sit comfortably | 0.2765 | 0.3128 | 0.3125 |
-| 3 | Place flowers | 0.3572 | 0.3197 | 0.3689 |
-| 4 | Get potatoes out of fire | 0.3648 | 0.3209 | 0.3475 |
-| 5 | Water a plant | 0.3702 | 0.3723 | 0.4021 |
-| 6 | Get lemon out of tea | 0.1535 | 0.1125 | 0.1332 |
-| 7 | Dig a hole | 0.4275 | 0.3841 | 0.3870 |
-| 8 | Open a bottle of beer | 0.1212 | 0.0644 | 0.1402 |
-| 9 | Open a parcel | 0.1850 | 0.1052 | 0.1593 |
-| 10 | Serve wine | 0.3765 | 0.3553 | 0.4039 |
-| 11 | Pour sugar | 0.1910 | 0.1919 | 0.1994 |
-| 12 | Smear butter | 0.2552 | 0.1149 | 0.2140 |
-| 13 | Extinguish fire | 0.3664 | 0.3848 | 0.4221 |
-| 14 | Pound a carpet | 0.3972 | 0.4026 | 0.4100 |
-| **mean** | | **0.3061** | **0.2680** | **0.3015** |
+### 1. Controlled Dev Results (Verified — Primary Comparison)
 
-### Key Observations
+Matched-population (`positive_only_fit_pairs`), 3 epochs (`Adam`, `lr=1e-3`, `seed=42`), frozen `MobileCLIP-S1`/`datacompdr` (`746742d3...`), pinned `yolov8n.pt` (`f59b3d83...`, `ultralytics==8.3.100`, `conf=0.2, iou=0.7, imgsz=640, max_det=300`), `float32` parity-verified caches, `abstain_below = None` (zero threshold tuning). Both models selected **Epoch 3** on `dev_detector_macro_ap50`.
 
-- **FiLM outperforms GGNN in 13 out of 14 tasks**
-- **FiLM achieves 0.3015 mean ap@0.5 — within 0.5% of the original paper's 0.3061**
-- FiLM does this with **fewer parameters** (690K vs 854K) and **no iterative computation**
-- Both models use **free text input** instead of fixed task IDs — a capability the original paper does not have
+| Model | Params | Selected Epoch | Det AP@0.5 | Det AP_COCO | CondSel Acc | Top-1 Pos | Neg FSR (`abstain=None`) | GT-Box Dev AP@0.5 *(separate diagnostic)* |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`legacy_s1_film`** | `690,177` | 3 | **0.3086** | **0.2219** | 0.7668 | 0.5496 | 0.9909 | **0.5632** |
+| **`legacy_s1_ggnn`** | `854,529` | 3 | 0.2745 | 0.1916 | **0.7837** | **0.5618** | 0.9909 | 0.5123 |
+| *Max-IoU Oracle (diagnostic ref)* | — | — | *0.5262*\* | *0.3973*\* | *1.0000* | *0.7168*\*\* | *0.0000* | — |
 
-### Why FiLM Wins Here
+- \* **Max-IoU Oracle AP is a diagnostic reference**, not a proven mathematical AP upper bound (COCO AP depends on global cross-image score ranking and PR-curve shaping).
+- \*\* **`preferred_proposal_image_recall = 0.7168`** (oracle `top1_success_positive` with `conditional_selection_accuracy = 1.0`) is the relevant top-1 **selection ceiling** for the fixed YOLOv8n proposal set.
+- **Controlled FiLM vs. GGNN delta (same training population):** FiLM leads GGNN on detector `AP@0.5` by **`+0.0341`** (`+0.0304` `AP_COCO`), winning 14/14 tasks on `AP@0.5`, while GGNN achieves higher conditional top-1 selection accuracy (`0.7837` vs `0.7668`) and `top1_success_positive` (`0.5618` vs `0.5496`); differences in cross-image score calibration versus within-image ranking are one possible explanation (a hypothesis, not an established cause). Convergence is not claimed from 3 epochs alone.
 
-The original paper's GGNN used ResNet101 features with no language understanding. Our FiLM leverages MobileCLIP's pre-trained vision-language alignment — the γ and β modulation is extremely effective because CLIP already encodes semantic relationships between task descriptions and visual concepts, reducing the burden on the task-specific reasoning module.
+### 2. Official Test Results (Locked Protocol — Pending Execution)
 
----
+Evaluates the pre-registered Stage-3B fit-trained `best_dev.pt` checkpoints **once** on the untouched official COCO-Tasks test split (`9,505` `val2014` images) with zero retraining, zero test-based checkpoint selection, and zero threshold tuning (`abstain_below = None`), governed by [manifests/official_test_protocol.json](manifests/official_test_protocol.json):
 
-## Model Comparison
+| Model | Locked Stage-3B `best_dev.pt` SHA-256 | Official Test Status | Det AP@0.5 | Det AP_COCO | CondSel Acc | Top-1 Pos |
+|---|---|---|---|---|---|---|
+| `legacy_s1_film` | `db625f023f69ff45bbecd414a538fed2a152ec8e3b6e399eefd791e1b970c1f0` | **Pending Execution** | Pending | Pending | Pending | Pending |
+| `legacy_s1_ggnn` | `7e1f236bece2e6024afc29c4e68779dae34e3d61f3c516a3186e69fb7cb893ec` | **Pending Execution** | Pending | Pending | Pending | Pending |
 
-| Property | Our GGNN | Our FiLM |
-|----------|---------|---------|
-| mean ap@0.5 | 0.2680 | **0.3015** |
-| Reasoning parameters | 854,529 | **690,177** |
-| Total parameters | 85.82M | **85.66M** |
-| Total latency (GPU) | 100.08 ms | 103.95 ms |
-| FPS (GPU) | 10.0 | 9.6 |
-| Reasoning latency | 2.28 ms | **1.47 ms** |
-| Iterations at inference | 3 (GRU steps) | **1** (single pass) |
-| Scene context | ✅ Explicit (graph) | ✅ Implicit (via CLIP) |
-| FPGA friendliness | ⚠️ GRU state machine | ✅ Pure GEMM + element-wise |
-| Free text input | ✅ | ✅ |
-| GPU memory peak | 813.6 MB | 813.8 MB |
+Run [notebooks/05_kaggle_official_test_and_gallery.ipynb](notebooks/05_kaggle_official_test_and_gallery.ipynb) (or `python -m taskbench.official_test_eval`) with the locked checkpoints to populate official test results.
+
+### 3. Historical Reported Scores (Separately Labelled — Not Directly Comparable)
+
+Retained historical JSON outputs from `main` (`8879d26`, recorded in [manifests/historical_artifacts.json](manifests/historical_artifacts.json)):
+
+| Source | Reported Mean AP@0.5 | Evaluation Split & Provenance Status |
+|---|---:|---|
+| [FiLM/Outputs/results_film.json](FiLM/Outputs/results_film.json) | `0.3015` | Historical reported (`unverified` checkpoint-to-prediction linkage; trained on full `30,304` train images, evaluated on official test). |
+| [GGNN/Outputs/results_v2.json](GGNN/Outputs/results_v2.json) | `0.2680` | Historical reported (`unverified` checkpoint-to-prediction linkage; trained on full `30,304` train images, evaluated on official test). |
+
+**Why these are not directly comparable to Table 1:** (a) trained on the full `30,304`-image official training set rather than the `24,243`-image fit subset, (b) evaluated on official test (`val2014`) rather than the `6,061`-image dev split, (c) run with unpinned dependencies and unpinned detector weights, and (d) original notebooks invoked external script paths without archived prediction JSONs or run manifests. Several material implementation issues observed in the historical scripts are documented in [docs/PROTOCOL.md](docs/PROTOCOL.md) (without implying that they necessarily caused or distorted those historical scores).
+
+**Corrected Sawatzky et al. (CVPR 2019) Reference Paper Baselines:** The legacy `main` README printed an internally inconsistent `"Paper GGNN"` column whose 14 entries averaged `0.2990`, not the printed `0.3061`. Direct verification of Sawatzky et al. (CVPR 2019) confirms the published 3-seed mean AP@0.5 rows are:
+- **Table 2 (`proposed + fusion`, AP@0.5):** Faster R-CNN **`0.326`**, YOLOv2 **`0.332`**, GT boxes **`0.742`**.
+- **Table 3 (`proposed` without fusion, AP@0.5):** Faster R-CNN **`0.318`**, GT boxes **`0.771`**.
 
 ---
 
-## Inference Profiling (Kaggle T4 GPU, N=10 objects)
+## Qualitative Gallery (Pending Execution)
 
-### Latency Breakdown
+**Status: Pending Execution** — No qualitative PNG overlays are committed yet (zero broken image links or placeholder renders).
 
-| Component | GGNN Mean (ms) | FiLM Mean (ms) | Winner |
-|-----------|---------------|---------------|--------|
-| YOLOv8n Detection | 14.33 | 14.95 | ≈ Tie |
-| MobileCLIP Image Encoder | 70.98 | 75.29 | ≈ Tie |
-| MobileCLIP Text Encoder | 12.49 | 12.25 | ≈ Tie |
-| Reasoning (GGNN/FiLM) | **2.28** | **1.47** | ✅ FiLM (35% faster) |
-| **TOTAL** | **100.08 ms** | **103.95 ms** | ≈ Tie |
-| **FPS** | **10.0** | **9.6** | ≈ Tie |
+Once official-test predictions are generated via [notebooks/05_kaggle_official_test_and_gallery.ipynb](notebooks/05_kaggle_official_test_and_gallery.ipynb), `taskbench.visualize` renders a deterministic, zero-RNG 14-task side-by-side comparison gallery (`Ground Truth` | `Legacy FiLM` | `Legacy GGNN`) directly from actual COCO `val2014` JPEGs and saved prediction JSONs:
+- Covers all **14 COCO-Tasks benchmark prompts** and all **5 outcome categories** (`both_hit`, `film_only_hit`, `ggnn_only_hit`, `both_miss`, `negative_pair`), with honest reporting of any unavailable categories.
+- Visually distinguishes the **Top-1 selected object** (thick solid box) from runner-up candidates (thin dashed boxes) and displays **detector confidence (`det=`)** separately from the **final task-conditioned score (`score=`)**.
+- Strictly read-only diagnostic visualization (`do_not_tune_on_gallery: true`).
 
-### Parameter Count
-
-| Component | GGNN | FiLM |
-|-----------|------|------|
-| MobileCLIP (shared) | 84.97M | 84.97M |
-| Reasoning module | 0.85M | **0.69M** |
-| **Total** | **85.82M** | **85.66M** |
-| Reasoning size (MB) | 3.26 MB | **2.63 MB** |
-
-### GPU Memory During Inference
-
-| Metric | GGNN | FiLM |
-|--------|------|------|
-| Before forward | 691.1 MB | 691.3 MB |
-| Peak | 813.6 MB | 813.8 MB |
-| Activations | 122.5 MB | 122.5 MB |
-
-### Key Insight from Profiling
-
-```
-MobileCLIP Image Encoder = BOTTLENECK (≈71% of total latency)
-YOLOv8n                  = 14%
-Reasoning (GGNN or FiLM) = only 1-2%
-
-→ Accelerating MobileCLIP on FPGA gives the biggest speedup
-→ FiLM's simpler reasoning is a bonus — 35% faster than GGNN
-→ Both pipelines have near-identical total latency on GPU
-```
-
-**FPGA acceleration target:**
-
-| Priority | Component | Current latency | Strategy |
-|----------|-----------|----------------|----------|
-| 1 (highest) | MobileCLIP (72%) | ~75 ms | INT8 Systolic Array |
-| 2 | YOLOv8n (14%) | ~15 ms | INT8 Systolic Array |
-| 3 | FiLM reasoning (1.5%) | ~1.5 ms | Already fast, trivial GEMM |
-
-Expected combined speedup on FPGA: **~7-10x** → target latency ~10-15 ms
+See [docs/GALLERY.md](docs/GALLERY.md) for the exact selection rules, visual legend, and CLI invocation.
 
 ---
 
-## Qualitative Results
+## Repository Layout
 
-The `FiLM/Outputs/task_visualizations.png` shows detection results for all 14 tasks:
-
-- 🟩 **Green solid box** — Ground truth preferred object
-- 🔵 **Cyan dashed box** — FiLM top-1 prediction
-
-Notable successes include task 10 (serve wine), task 13 (extinguish fire), and task 14 (pound a carpet). Failures are primarily in tasks requiring very specific object categories (task 8: beer bottle, task 9: parcel tools) where the upstream YOLOv8n detector misses the target.
-
----
-
-## Kaggle Setup
-
-### Prerequisites
-
-```python
-import os
-os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
-!pip install boltons pycocotools open-clip-torch ultralytics -q
-```
-
-### Required Datasets (Kaggle Inputs)
-
-```
-/kaggle/input/datasets/yashfinulhoque/coco-dataset-2014/train2014/train2014/
-/kaggle/input/datasets/yashfinulhoque/coco-dataset-2014/val2014/val2014/
-/kaggle/input/datasets/dpheshanranasinghe/coco-tasks-annotations/
-```
-
-### Run GGNN
-
-```python
-# Train
-%run GGNN/train.py
-
-# Test — prints mAP@0.5 for all 14 tasks
-%run GGNN/test.py
-```
-
-### Run FiLM
-
-```python
-# Train
-%run FiLM/train.py
-
-# Test — prints mAP@0.5 for all 14 tasks
-%run FiLM/test.py
-```
-
-### Single Image Demo (Free Text)
-
-```python
-# After running test.py, models are in memory
-from FiLM.test import demo
-
-demo("/path/to/image.jpg", "serve wine")
-demo("/path/to/kitchen.jpg", "pour sugar")
-demo("/path/to/room.jpg", "sit comfortably")
+```text
+├── configs/
+│   ├── cvpr2019_lfs_manifest.json        # Official COCO-Tasks CVPR 2019 SHA-256 manifest
+│   ├── legacy_s1_film.json               # Legacy FiLM head contract (690,177 params)
+│   └── legacy_s1_ggnn.json               # Legacy GGNN head contract (854,529 params)
+├── docs/
+│   ├── PROTOCOL.md                       # Complete protocol, equations, pins & historical audit
+│   └── GALLERY.md                        # Deterministic 14-task qualitative gallery spec
+├── manifests/
+│   ├── grouped_split_seed42.json         # Verified 80/20 image-ID-grouped fit/dev split
+│   ├── legacy_baseline_evidence.json     # Distilled preflight, Stage-3A & Stage-3B legacy evidence
+│   ├── official_test_protocol.json       # Locked pre-registered official-test protocol
+│   └── historical_artifacts.json         # Historical main artifact hashes & inspection record
+├── notebooks/
+│   ├── 00_kaggle_preflight.ipynb         # CPU/I/O data validation & split preflight
+│   ├── 03_kaggle_build_dev_and_gt_caches.ipynb  # Stage-3A float32 feature/YOLO caches + parity
+│   ├── 04_kaggle_train_3epoch_baselines.ipynb   # Stage-3B 3-epoch legacy FiLM & GGNN training
+│   └── 05_kaggle_official_test_and_gallery.ipynb # Locked official-test eval + 14-task gallery
+├── FiLM/
+│   ├── Notebook.ipynb                    # Clean fit/dev reproduction notebook (via taskbench)
+│   └── Outputs/results_film.json         # Historical reported FiLM scores (unverified)
+├── GGNN/
+│   ├── Notebook.ipynb                    # Clean fit/dev reproduction notebook (via taskbench)
+│   └── Outputs/results_v2.json           # Historical reported GGNN scores (unverified)
+├── taskbench/                            # Shared modular benchmark, cache, eval & viz package
+└── tests/                                # Offline unit, contract, parity, eval & viz tests
 ```
 
 ---
 
-## Training Details
+## Reproduction Guide
 
-| Setting | Value |
-|---------|-------|
-| Epochs | 3 |
-| Optimizer | Adam |
-| Learning rate | 1e-3 |
-| MobileCLIP | MobileCLIP-S1 (frozen) |
-| CLIP dim | 512 |
-| GGNN hidden dim | 256 |
-| FiLM hidden dim | 256 |
-| GGNN steps T | 3 |
-| Loss | Binary Cross Entropy |
-| Training samples | 25,561 (images with ≥1 preferred object) |
-| Device | CUDA (Kaggle T4 GPU) |
-
-**Training time (Kaggle T4 GPU):**
-- GGNN: ~52 min/epoch → ~2.6 hrs total
-- FiLM: ~55 min/epoch → ~2.75 hrs total
+1. **Run offline verification tests locally:**
+   ```bash
+   python -m unittest discover -s tests -v
+   ```
+2. **Kaggle Preflight (CPU):** Run [notebooks/00_kaggle_preflight.ipynb](notebooks/00_kaggle_preflight.ipynb) against COCO 2014 + COCO-Tasks CVPR 2019 annotations.
+3. **Stage-3A `float32` Caches & Parity (GPU):** Run [notebooks/03_kaggle_build_dev_and_gt_caches.ipynb](notebooks/03_kaggle_build_dev_and_gt_caches.ipynb) to build sharded fit/dev GT features, pinned YOLOv8n dev candidates, dev detector features, and mandatory `parity_*.json` reports.
+4. **Stage-3B 3-Epoch Legacy Training (GPU):** Run [notebooks/04_kaggle_train_3epoch_baselines.ipynb](notebooks/04_kaggle_train_3epoch_baselines.ipynb) (or [FiLM/Notebook.ipynb](FiLM/Notebook.ipynb) / [GGNN/Notebook.ipynb](GGNN/Notebook.ipynb) individually).
+5. **Locked Official-Test Evaluation & Gallery (GPU):** Run [notebooks/05_kaggle_official_test_and_gallery.ipynb](notebooks/05_kaggle_official_test_and_gallery.ipynb) with the locked Stage-3B `best_dev.pt` checkpoints and COCO `val2014` images.
 
 ---
 
-## Hardware Deployment (Proposed)
+## Dataset Attribution & References
 
-FiLM is the preferred candidate for FPGA deployment on the Genesys-2 board with VEGA processor because all operations reduce to GEMM:
-
-```
-YOLOv8n convolutions  ──► Systolic Array (INT8)
-MobileCLIP encoders   ──► Systolic Array (INT8)
-FiLM γ, β generators  ──► Systolic Array (tiny MLP)
-FiLM modulation       ──► Element-wise multiply unit (trivial)
-FiLM scorer MLP       ──► Systolic Array
-```
-
-This directly extends the seniors' Systolic Array Matrix Multiplication IP (originally built for Gemma LLM inference) to a multimodal vision-language pipeline.
-
----
-
-## Reference
-
-```
-Sawatzky J., Souri Y., Grund C., Gall J.
-"What Object Should I Use? - Task Driven Object Detection"
-CVPR 2019. arXiv:1904.03000
-```
-
----
-
-## Authors
-
-Electronic and Telecommunication Engineering  
-University of Moratuwa — Semester 4, 2026
+- **COCO 2014:** Tsung-Yi Lin, Michael Maire, Serge Belongie, James Hays, Pietro Perona, Deva Ramanan, Piotr Dollár, C. Lawrence Zitnick. *"Microsoft COCO: Common Objects in Context"*, ECCV 2014. ([cocodataset.org](https://cocodataset.org/))
+- **COCO-Tasks:** Johann Sawatzky, Yaser Souri, Christian Grund, Juergen Gall. *"What Object Should I Use? — Task Driven Object Detection"*, CVPR 2019. ([arXiv:1904.03000](https://arxiv.org/abs/1904.03000))

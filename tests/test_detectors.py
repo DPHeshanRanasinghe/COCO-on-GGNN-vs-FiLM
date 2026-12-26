@@ -44,12 +44,7 @@ from taskbench.validate_data import compute_split_fingerprint
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SAVED_SPLIT_PATH = (
-    REPO_ROOT / "manifests" / "preflight_150a540" / "grouped_split_seed42.json"
-)
-SAVED_SMOKE_SUBSET_PATH = (
-    REPO_ROOT / "manifests" / "gpu_smoke_685cb68" / "smoke_subset.json"
-)
+SAVED_SPLIT_PATH = REPO_ROOT / "manifests" / "grouped_split_seed42.json"
 
 
 class _FakeBoxes:
@@ -834,18 +829,27 @@ class TestSmokeDevCandidateCache(unittest.TestCase):
             # Detector must never have been called when any guard fails.
             self.assertEqual(detector.call_count, 0)
 
-    def test_real_saved_smoke_subset_32_dev_images_builds_and_verifies(self):
+    def test_real_saved_split_32_dev_subset_builds_and_verifies(self):
         self.assertTrue(SAVED_SPLIT_PATH.is_file())
-        self.assertTrue(SAVED_SMOKE_SUBSET_PATH.is_file())
-
-        saved_subset = json.loads(SAVED_SMOKE_SUBSET_PATH.read_text(encoding="utf-8"))
-        dev_ids = saved_subset["dev_image_ids"]
+        saved_split = json.loads(SAVED_SPLIT_PATH.read_text(encoding="utf-8"))
+        fit_ids = sorted(saved_split["fit_image_ids"][:64])
+        dev_ids = sorted(saved_split["dev_image_ids"][:DEFAULT_SMOKE_DEV_COUNT])
         self.assertEqual(len(dev_ids), DEFAULT_SMOKE_DEV_COUNT)
+        expected_subset_fp = compute_split_fingerprint(fit_ids, dev_ids)
+        subset_doc = {
+            "seed": 42,
+            "target_fit_ids": len(fit_ids),
+            "target_dev_ids": len(dev_ids),
+            "official_test_excluded": True,
+            "smoke_subset_fingerprint": expected_subset_fp,
+            "fit_image_ids": fit_ids,
+            "dev_image_ids": dev_ids,
+        }
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             ann_dir, img_dir, _, _ = _make_synthetic_train_only_fixture(
-                root, fit_ids=saved_subset["fit_image_ids"][:2], dev_ids=dev_ids
+                root, fit_ids=fit_ids[:2], dev_ids=dev_ids
             )
             detector = CallableDetectorAdapter(
                 lambda _img, image_id: (
@@ -855,7 +859,7 @@ class TestSmokeDevCandidateCache(unittest.TestCase):
                 )
             )
             cache = build_smoke_dev_candidate_cache(
-                smoke_subset=SAVED_SMOKE_SUBSET_PATH,
+                smoke_subset=subset_doc,
                 split_data=SAVED_SPLIT_PATH,
                 annotations_dir=ann_dir,
                 train_images_dir=img_dir,
@@ -863,10 +867,7 @@ class TestSmokeDevCandidateCache(unittest.TestCase):
             )
             self.assertEqual(detector.call_count, 32)
             self.assertEqual(cache["num_images"], 32)
-            self.assertEqual(
-                cache["smoke_subset_fingerprint"],
-                "48a39ec15c4efda43a5d843eb87f656bfde839e145d8423c4560f52f3b80436a",
-            )
+            self.assertEqual(cache["smoke_subset_fingerprint"], expected_subset_fp)
             self.assertEqual(
                 cache["split_fingerprint"],
                 "e5648f4c2bc934b8aae48aa332ca4915bcf3dcf9e50bfb4b600425233ebe89cc",
@@ -875,7 +876,6 @@ class TestSmokeDevCandidateCache(unittest.TestCase):
             self.assertEqual(cache["summary"]["total_candidates"], 31)
 
             # Verify full split (6,061 dev IDs) cannot be passed as smoke_subset.
-            saved_split = json.loads(SAVED_SPLIT_PATH.read_text(encoding="utf-8"))
             full_split_as_subset = {
                 "official_test_excluded": True,
                 "fit_image_ids": saved_split["fit_image_ids"],

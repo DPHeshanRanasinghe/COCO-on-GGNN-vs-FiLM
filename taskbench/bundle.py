@@ -23,28 +23,19 @@ PORTABLE_SOURCE_GLOBS = (
     ("tests", "*.py"),
 )
 
-PORTABLE_ROOT_FILES = (".gitignore",)
+PORTABLE_ROOT_FILES = (".gitignore", "README.md")
+
+PORTABLE_USER_NOTEBOOKS = (
+    "FiLM/Notebook.ipynb",
+    "GGNN/Notebook.ipynb",
+)
 
 HISTORICAL_REQUIRED_FOR_TESTS = (
-    "FiLM/train.py",
-    "FiLM/test.py",
-    "GGNN/train.py",
-    "GGNN/test.py",
-    "FiLM/Outputs/film_final.pth",
     "FiLM/Outputs/results_film.json",
     "GGNN/Outputs/results_v2.json",
 )
 
-EXCLUDED_HISTORICAL_REASONS = {
-    "FiLM/Notebook.ipynb": "large non-test historical Kaggle notebook (~8.9 MB)",
-    "GGNN/Notebook.ipynb": "large non-test historical Kaggle notebook (~8.9 MB)",
-    "FiLM/Outputs/film_epoch1.pth": "non-test historical intermediate epoch checkpoint",
-    "FiLM/Outputs/film_epoch2.pth": "non-test historical intermediate epoch checkpoint",
-    "FiLM/Outputs/film_epoch3.pth": (
-        "non-test historical intermediate epoch checkpoint "
-        "(bitwise tensor-identical to FiLM/Outputs/film_final.pth)"
-    ),
-}
+EXCLUDED_HISTORICAL_REASONS: dict[str, str] = {}
 
 _DETERMINISTIC_ZIP_DATETIME = (2026, 1, 1, 0, 0, 0)
 
@@ -62,6 +53,11 @@ def _collect_bundle_entries(repo_path: Path, *, include_tests_historical: bool):
     included = {}
 
     for rel_str in PORTABLE_ROOT_FILES:
+        p = repo_path / rel_str
+        if p.is_file():
+            included[rel_str] = p
+
+    for rel_str in PORTABLE_USER_NOTEBOOKS:
         p = repo_path / rel_str
         if p.is_file():
             included[rel_str] = p

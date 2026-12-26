@@ -60,15 +60,13 @@ from .manifest import (
     write_run_manifest,
 )
 from .protocol import checked_box
-from .smoke import _checked_finite_box_coords, _set_deterministic_seeds
+from .data_utils import _checked_finite_box_coords, _set_deterministic_seeds
 
 
 BASELINE_SCHEMA_VERSION = "1.0"
 DEFAULT_BASELINE_CONFIGS: tuple[str, ...] = (
     "configs/legacy_s1_film.json",
     "configs/legacy_s1_ggnn.json",
-    "configs/variant_b_s1_film_retain_neg.json",
-    "configs/variant_c_s1_film_ext_conf.json",
 )
 CANONICAL_CONFIG_ORDER: dict[str, int] = {
     "legacy_s1_film": 0,

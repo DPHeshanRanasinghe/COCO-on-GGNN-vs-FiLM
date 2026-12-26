@@ -26,8 +26,10 @@ from .config import (
 )
 
 _LAZY_SUBMODULES: dict[str, str] = {
+    "data_utils": ".data_utils",
     "encoders": ".encoders",
-    "smoke": ".smoke",
+    "official_test_eval": ".official_test_eval",
+    "visualize": ".visualize",
 }
 
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {

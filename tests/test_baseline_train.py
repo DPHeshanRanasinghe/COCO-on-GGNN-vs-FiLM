@@ -51,14 +51,34 @@ from taskbench.validate_data import compute_split_fingerprint
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PREFLIGHT_EVIDENCE_PATH = (
-    REPO_ROOT / "manifests" / "preflight_150a540" / "PREFLIGHT_EVIDENCE.json"
-)
-STAGE3A_EVIDENCE_PATH = (
-    REPO_ROOT / "manifests" / "stage3a_cache_b16ac6f" / "STAGE3A_CACHE_EVIDENCE.json"
-)
-STAGE3B_EVIDENCE_DIR = REPO_ROOT / "manifests" / "stage3b_baselines_b16ac6f"
-STAGE3B_EVIDENCE_PATH = STAGE3B_EVIDENCE_DIR / "STAGE3B_BASELINE_EVIDENCE.json"
+SAVED_SPLIT_PATH = REPO_ROOT / "manifests" / "grouped_split_seed42.json"
+LEGACY_EVIDENCE_PATH = REPO_ROOT / "manifests" / "legacy_baseline_evidence.json"
+
+
+def _make_variant_b_config() -> ExperimentConfig:
+    return ExperimentConfig(
+        name="variant_b_s1_film_retain_neg",
+        variant_kind="experimental_variant",
+        head_id="film_legacy",
+        score_semantics="prob_sigmoid_in_head",
+        internal_confidence=True,
+        external_confidence=True,
+        loss_type="bce",
+        retain_negative_pairs=True,
+    )
+
+
+def _make_variant_c_config() -> ExperimentConfig:
+    return ExperimentConfig(
+        name="variant_c_s1_film_ext_conf",
+        variant_kind="experimental_variant",
+        head_id="film_ext_conf",
+        score_semantics="logits_bce_with_logits",
+        internal_confidence=False,
+        external_confidence=True,
+        loss_type="bce_with_logits",
+        retain_negative_pairs=True,
+    )
 
 
 def _reject_non_finite(token: str):
@@ -441,16 +461,21 @@ class TestBaselineTrainModuleHygiene(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
 
-    def test_training_population_labels_for_all_four_configs(self):
-        expected = {
-            "configs/legacy_s1_film.json": POPULATION_POSITIVE_ONLY,
-            "configs/legacy_s1_ggnn.json": POPULATION_POSITIVE_ONLY,
-            "configs/variant_b_s1_film_retain_neg.json": POPULATION_POSITIVE_AND_NEGATIVE,
-            "configs/variant_c_s1_film_ext_conf.json": POPULATION_POSITIVE_AND_NEGATIVE,
-        }
-        for rel_path, expected_pop in expected.items():
+    def test_training_population_labels_for_legacy_and_variant_configs(self):
+        self.assertEqual(
+            DEFAULT_BASELINE_CONFIGS,
+            ("configs/legacy_s1_film.json", "configs/legacy_s1_ggnn.json"),
+        )
+        for rel_path in DEFAULT_BASELINE_CONFIGS:
             cfg = load_config(REPO_ROOT / rel_path)
-            self.assertEqual(training_population_for_config(cfg), expected_pop)
+            self.assertEqual(
+                training_population_for_config(cfg), POPULATION_POSITIVE_ONLY
+            )
+        for inline_cfg in (_make_variant_b_config(), _make_variant_c_config()):
+            self.assertEqual(
+                training_population_for_config(inline_cfg),
+                POPULATION_POSITIVE_AND_NEGATIVE,
+            )
 
     def test_select_best_epoch_deterministic_tie_break(self):
         records = [
@@ -483,8 +508,14 @@ class TestBaselineTrainPipeline(unittest.TestCase):
     def test_full_4config_suite_exports_and_controlled_comparison(self):
         with tempfile.TemporaryDirectory() as out_tmp:
             out_dir = Path(out_tmp) / "suite_out"
+            four_configs = [
+                load_config(REPO_ROOT / "configs" / "legacy_s1_film.json"),
+                load_config(REPO_ROOT / "configs" / "legacy_s1_ggnn.json"),
+                _make_variant_b_config(),
+                _make_variant_c_config(),
+            ]
             result = run_baseline_suite(
-                configs=DEFAULT_BASELINE_CONFIGS,
+                configs=four_configs,
                 annotations_dir=self.fixture["annotations_dir"],
                 split_path=self.fixture["split_path"],
                 fit_gt_cache_dir=self.fixture["fit_gt_cache_dir"],
@@ -782,8 +813,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
             self.assertEqual(len(cli_comp["pairwise_comparisons"]), 1)
 
     def test_deterministic_3epoch_resume_parity(self):
-        cfg_path = REPO_ROOT / "configs" / "variant_b_s1_film_retain_neg.json"
-        cfg = load_config(cfg_path)
+        cfg = _make_variant_b_config()
 
         with tempfile.TemporaryDirectory() as tmp:
             uninterrupted_dir = Path(tmp) / "uninterrupted"
@@ -1077,7 +1107,7 @@ class TestBaselineTrainPipeline(unittest.TestCase):
                 coco_cls=_FakeCOCO,
                 cocoeval_cls=_FakeCOCOeval,
             )
-            other_cfg = load_config(REPO_ROOT / "configs" / "variant_c_s1_film_ext_conf.json")
+            other_cfg = _make_variant_c_config()
             with self.assertRaises(ValueError):
                 run_baseline_training(
                     config=other_cfg,
@@ -1489,14 +1519,17 @@ class TestBaselineTrainPipeline(unittest.TestCase):
 
 
 class TestSavedStage3BBaselineEvidence(unittest.TestCase):
-    def test_saved_stage3b_baseline_evidence_integrity_and_continuity(self):
-        self.assertTrue(STAGE3B_EVIDENCE_PATH.is_file())
-        ev = _load_strict_json(STAGE3B_EVIDENCE_PATH)
-        preflight_ev = _load_strict_json(PREFLIGHT_EVIDENCE_PATH)
-        stage3a_ev = _load_strict_json(STAGE3A_EVIDENCE_PATH)
+    def test_distilled_legacy_baseline_evidence_integrity_and_continuity(self):
+        self.assertTrue(LEGACY_EVIDENCE_PATH.is_file())
+        ev = _load_strict_json(LEGACY_EVIDENCE_PATH)
+        split_doc = _load_strict_json(SAVED_SPLIT_PATH)
 
         # Scope & hygiene invariants.
-        self.assertEqual(ev["evidence_type"], "full_fit_dev_3epoch_baselines")
+        self.assertEqual(
+            ev["evidence_type"],
+            "distilled_legacy_film_ggnn_controlled_baseline_evidence",
+        )
+        self.assertEqual(ev["official_test_status"], "pending_locked_execution")
         self.assertFalse(ev["official_test_evaluated"])
         self.assertTrue(ev["official_test_excluded"])
         self.assertFalse(ev["threshold_tuning_performed"])
@@ -1505,216 +1538,50 @@ class TestSavedStage3BBaselineEvidence(unittest.TestCase):
         self.assertFalse(ev["contains_official_test_results"])
         self.assertFalse(ev["contains_historical_baseline_contamination"])
         self.assertTrue(ev["historical_checkpoints_excluded"])
+        self.assertEqual(
+            ev["trained_on_split"], "fit_subset_24243_images_not_full_official_train"
+        )
+        self.assertEqual(
+            ev["supported_task_interface"], "14_coco_tasks_benchmark_prompts_only"
+        )
 
-        # Archive & source provenance invariants.
-        self.assertEqual(
-            ev["source_zip"], "kaggle_outputs/stage3b_baselines_b16ac6f/results.zip"
-        )
-        self.assertEqual(ev["nested_results_zip"], "baseline_3epoch_results.zip")
-        self.assertTrue(ev["nested_matches_outer_entries"])
-        self.assertEqual(ev["source_zip_entry_count"], 47)
-        self.assertEqual(ev["nested_results_zip_entry_count"], 44)
-        self.assertEqual(
-            ev["source_commit"], "b16ac6fc887016cd2fe5ba8100cfe2144817b442"
-        )
-        self.assertFalse(ev["source_git_dirty"])
-        self.assertEqual(
-            ev["bundle_provenance_sha256"], stage3a_ev["bundle_provenance_sha256"]
-        )
-        self.assertEqual(ev["kaggle_provenance"]["kaggle_notebook"], "unknown")
-        self.assertEqual(
-            ev["kaggle_provenance"]["kaggle_notebook_version"], "unknown"
-        )
-        self.assertIsInstance(ev["pipeline_duration_seconds"], float)
-        self.assertGreater(ev["pipeline_duration_seconds"], 0.0)
-        self.assertEqual(ev["total_kaggle_runtime_seconds"], "unknown")
-
-        # Preflight & Stage-3A continuity.
-        self.assertEqual(
-            ev["dataset_fingerprint"], preflight_ev["dataset_fingerprint"]
-        )
-        self.assertEqual(ev["split_fingerprint"], preflight_ev["split_fingerprint"])
+        # Split & prompt continuity.
+        self.assertEqual(ev["dataset_fingerprint"], split_doc["dataset_fingerprint"])
+        self.assertEqual(ev["split_fingerprint"], split_doc["split_fingerprint"])
+        self.assertEqual(ev["split_file_sha256"], sha256_file(SAVED_SPLIT_PATH))
         self.assertEqual(
             ev["task_prompts_fingerprint"], task_prompts_fingerprint(TASK_PROMPTS)
         )
-        self.assertEqual(ev["storage_dtype"], "float32")
-        self.assertEqual(ev["compute_dtype"], "float32")
-        self.assertEqual(ev["precision_mode"], "first_baseline_default_float32")
-
-        cb = ev["stage3a_cache_bindings"]
-        self.assertTrue(cb["matches_stage3a_evidence"])
-        self.assertEqual(
-            cb["fit_gt_binding_fingerprint"],
-            stage3a_ev["caches"]["fit_gt_features"]["binding_fingerprint"],
-        )
-        self.assertEqual(
-            cb["dev_gt_binding_fingerprint"],
-            stage3a_ev["caches"]["dev_gt_features"]["binding_fingerprint"],
-        )
-        self.assertEqual(
-            cb["dev_yolo_binding_fingerprint"],
-            stage3a_ev["caches"]["dev_yolo_candidates"]["binding_fingerprint"],
-        )
-        self.assertEqual(
-            cb["dev_yolo_cache_fingerprint"],
-            stage3a_ev["caches"]["dev_yolo_candidates"]["cache_fingerprint"],
-        )
-        self.assertEqual(
-            cb["dev_det_feature_binding_fingerprint"],
-            stage3a_ev["caches"]["dev_detector_features"]["binding_fingerprint"],
-        )
-        self.assertEqual(cb["fit_gt_storage_dtype"], "float32")
-        self.assertEqual(cb["dev_gt_storage_dtype"], "float32")
-        self.assertEqual(cb["dev_det_storage_dtype"], "float32")
-
-        # Mandatory parity, frozen encoder & pinned detector continuity.
-        pv = ev["mandatory_parity_verification"]
-        self.assertTrue(pv["mandatory"])
-        self.assertTrue(pv["verified"])
-        self.assertEqual(pv["reports_checked"], 3)
-        by_slot = {r["slot"]: r for r in pv["reports"]}
-        self.assertEqual(
-            by_slot["fit_gt_features"]["sha256"],
-            stage3a_ev["files"]["parity_fit_gt.json"]["sha256"],
-        )
-        self.assertEqual(
-            by_slot["dev_gt_features"]["sha256"],
-            stage3a_ev["files"]["parity_dev_gt.json"]["sha256"],
-        )
-        self.assertEqual(
-            by_slot["dev_detector_features"]["sha256"],
-            stage3a_ev["files"]["parity_dev_detector.json"]["sha256"],
-        )
-        self.assertEqual(
-            ev["encoder"]["weights_sha256"],
-            stage3a_ev["encoder"]["weights_sha256_before"],
-        )
+        self.assertEqual(ev["stage3a_fp32_caches"]["storage_dtype"], "float32")
+        self.assertTrue(ev["stage3a_fp32_caches"]["all_parity_passed"])
         self.assertEqual(ev["detector"]["weights_sha256"], VERIFIED_YOLOV8N_WEIGHTS_SHA256)
         self.assertEqual(ev["detector"]["ultralytics_version"], "8.3.100")
 
-        # Zero .pt / .pth / .zip / heavy binaries / dev_predictions_best.json / runtime in evidence dir.
-        archived_paths_on_disk = set()
-        for p in STAGE3B_EVIDENCE_DIR.rglob("*"):
-            if p.is_file():
-                rel = p.relative_to(STAGE3B_EVIDENCE_DIR).as_posix()
-                archived_paths_on_disk.add(rel)
-                self.assertNotIn(
-                    p.suffix.lower(),
-                    {".pt", ".pth", ".zip", ".safetensors"},
-                    msg=f"Unexpected binary artifact in Stage-3B evidence dir: {p}",
-                )
-                self.assertNotEqual(
-                    p.name,
-                    "dev_predictions_best.json",
-                    msg=f"Large full-dev predictions JSON must stay outside Git: {p}",
-                )
-                self.assertNotIn("runtime", rel.lower())
-                self.assertLess(
-                    p.stat().st_size,
-                    256 * 1024,
-                    msg=f"Unexpectedly heavy file archived in Stage-3B evidence dir: {p}",
-                )
-
-        # Exact 24 raw archived files + STAGE3B_BASELINE_EVIDENCE.json + COMPARISON_TABLE.md on disk.
-        self.assertEqual(len(ev["files"]), 24)
-        self.assertEqual(
-            archived_paths_on_disk,
-            set(ev["files"].keys())
-            | {"STAGE3B_BASELINE_EVIDENCE.json", "COMPARISON_TABLE.md"},
-        )
-        for rel, meta in ev["files"].items():
-            fp = STAGE3B_EVIDENCE_DIR / rel
-            self.assertTrue(fp.is_file(), msg=f"Missing archived Stage-3B file: {rel}")
-            self.assertEqual(fp.stat().st_size, meta["size_bytes"])
-            self.assertEqual(sha256_file(fp), meta["sha256"])
-            if fp.suffix == ".json":
-                _load_strict_json(fp)
-
-        for rel, meta in ev["derived_files"].items():
-            fp = STAGE3B_EVIDENCE_DIR / rel
-            self.assertTrue(fp.is_file(), msg=f"Missing derived Stage-3B file: {rel}")
-            self.assertEqual(fp.stat().st_size, meta["size_bytes"])
-            self.assertEqual(sha256_file(fp), meta["sha256"])
-
-        # Cross-check archived suite manifest, comparison, per-config manifests/histories/evals,
-        # AND excluded checkpoint & prediction SHA256s.
-        suite = _load_strict_json(STAGE3B_EVIDENCE_DIR / "baseline_suite_manifest.json")
-        comp = _load_strict_json(STAGE3B_EVIDENCE_DIR / "baseline_comparison.json")
-        self.assertEqual(suite["git"]["commit_sha"], ev["source_commit"])
-        self.assertFalse(suite["official_test_evaluated"])
-        self.assertFalse(suite["threshold_tuning_performed"])
-        self.assertFalse(comp["official_test_evaluated"])
-        self.assertFalse(comp["threshold_tuning_performed"])
-        self.assertTrue(comp["historical_checkpoints_excluded"])
-
-        expected_configs = (
-            "legacy_s1_film",
-            "legacy_s1_ggnn",
-            "variant_b_s1_film_retain_neg",
-            "variant_c_s1_film_ext_conf",
-        )
-        self.assertEqual(tuple(suite["configs_run"]), expected_configs)
-        self.assertEqual(set(ev["models"].keys()), set(expected_configs))
-
-        excl_ckpts = ev["excluded_artifacts"]["checkpoints"]["files"]
-        excl_preds = ev["excluded_artifacts"]["large_prediction_exports"]["files"]
-        self.assertEqual(len(excl_ckpts), 16)
-        self.assertEqual(len(excl_preds), 4)
-
-        for cfg_name in expected_configs:
-            rm = _load_strict_json(
-                STAGE3B_EVIDENCE_DIR / cfg_name / "baseline_run_manifest.json"
-            )
-            hist = _load_strict_json(
-                STAGE3B_EVIDENCE_DIR / cfg_name / "epoch_history.json"
-            )
-            de = _load_strict_json(
-                STAGE3B_EVIDENCE_DIR / cfg_name / "dev_eval_best.json"
-            )
-            ge = _load_strict_json(
-                STAGE3B_EVIDENCE_DIR / cfg_name / "dev_gt_eval_best.json"
-            )
-            self.assertFalse(rm["official_test_evaluated"])
-            self.assertFalse(rm["threshold_tuning_performed"])
-            self.assertTrue(rm["clean_dev_baseline"])
-            self.assertFalse(rm["is_historical_checkpoint"])
-            self.assertEqual(len(hist["epochs"]), 3)
-            self.assertEqual(de["eval_mode"], "detector_boxes")
-            self.assertEqual(ge["eval_mode"], "gt_boxes")
-
-            # Verify excluded checkpoint hashes match baseline_run_manifest.json & epoch_history.json.
-            for rm_key, ckpt_fn in (
-                ("best_dev_checkpoint", "best_dev.pt"),
-                ("epoch_01_checkpoint", "epoch_01.pt"),
-                ("epoch_02_checkpoint", "epoch_02.pt"),
-                ("epoch_03_checkpoint", "epoch_03.pt"),
-            ):
-                rel_ckpt = f"{cfg_name}/checkpoints/{ckpt_fn}"
-                self.assertIn(rel_ckpt, excl_ckpts)
-                self.assertEqual(
-                    excl_ckpts[rel_ckpt]["sha256"], rm["artifacts"][rm_key]["sha256"]
-                )
-                self.assertEqual(
-                    excl_ckpts[rel_ckpt]["size_bytes"],
-                    rm["artifacts"][rm_key]["size_bytes"],
-                )
-
-            for ep in hist["epochs"]:
-                rel_ep = f"{cfg_name}/checkpoints/epoch_{ep['epoch']:02d}.pt"
-                self.assertEqual(excl_ckpts[rel_ep]["sha256"], ep["checkpoint_sha256"])
-
-            rel_pred = f"{cfg_name}/dev_predictions_best.json"
-            self.assertIn(rel_pred, excl_preds)
+        # Legacy FiLM & GGNN models, per-epoch histories, exact checkpoint hashes & dev metrics.
+        self.assertEqual(set(ev["models"].keys()), {"legacy_s1_film", "legacy_s1_ggnn"})
+        expected_ckpts = {
+            "legacy_s1_film": (
+                8317056,
+                "db625f023f69ff45bbecd414a538fed2a152ec8e3b6e399eefd791e1b970c1f0",
+            ),
+            "legacy_s1_ggnn": (
+                10286568,
+                "7e1f236bece2e6024afc29c4e68779dae34e3d61f3c516a3186e69fb7cb893ec",
+            ),
+        }
+        for cfg_name, (exp_size, exp_sha) in expected_ckpts.items():
+            m = ev["models"][cfg_name]
+            self.assertEqual(len(m["per_epoch"]), 3)
+            self.assertEqual(m["selection_summary"]["selected_epoch"], 3)
+            self.assertEqual(m["best_dev_checkpoint"]["size_bytes"], exp_size)
+            self.assertEqual(m["best_dev_checkpoint"]["sha256"], exp_sha)
             self.assertEqual(
-                excl_preds[rel_pred]["sha256"],
-                rm["artifacts"]["dev_predictions_best"]["sha256"],
+                m["selection_summary"]["best_checkpoint_sha256"], exp_sha
             )
-            self.assertEqual(
-                excl_preds[rel_pred]["size_bytes"],
-                rm["artifacts"]["dev_predictions_best"]["size_bytes"],
-            )
+            self.assertEqual(m["best_epoch_dev_detector_eval"]["eval_mode"], "detector_boxes")
+            self.assertEqual(m["best_epoch_dev_gt_diagnostic"]["eval_mode"], "gt_boxes")
 
-        # Verify oracle diagnostic-reference wording, pairwise population flags & trajectory caution.
+        # Oracle diagnostic-reference wording & matched-population comparison.
         oracle_ref = ev["oracle_detector_dev_diagnostic_reference"]
         self.assertFalse(oracle_ref["is_proven_mathematical_ap_upper_bound"])
         self.assertIn("diagnostic reference", oracle_ref["oracle_ap_interpretation"].lower())
@@ -1724,63 +1591,29 @@ class TestSavedStage3BBaselineEvidence(unittest.TestCase):
         self.assertEqual(
             oracle_ref["selection_ceiling"]["negative_false_selection_rate"], 0.0
         )
-        self.assertEqual(len(ev["controlled_pairwise_comparisons"]), 6)
-        by_pair = {p["pair_id"]: p for p in ev["controlled_pairwise_comparisons"]}
-        self.assertFalse(
-            by_pair["legacy_s1_film__vs__legacy_s1_ggnn"]["changes_training_population"]
-        )
-        self.assertTrue(
-            by_pair["legacy_s1_film__vs__variant_b_s1_film_retain_neg"][
-                "changes_training_population"
-            ]
-        )
-        self.assertFalse(
-            by_pair["variant_b_s1_film_retain_neg__vs__variant_c_s1_film_ext_conf"][
-                "changes_training_population"
-            ]
-        )
-        for confounded in (
-            "legacy_s1_film__vs__variant_c_s1_film_ext_conf",
-            "legacy_s1_ggnn__vs__variant_b_s1_film_retain_neg",
-            "legacy_s1_ggnn__vs__variant_c_s1_film_ext_conf",
-        ):
-            self.assertTrue(by_pair[confounded]["changes_training_population"])
-            self.assertTrue(
-                by_pair[confounded]["confounded_if_attributed_to_architecture_alone"]
-            )
-        self.assertFalse(
-            ev["epoch3_trajectory_assessment"]["convergence_claimed_from_3_epochs"]
-        )
+        comp = ev["matched_population_comparison"]
+        self.assertEqual(comp["pair_id"], "legacy_s1_film__vs__legacy_s1_ggnn")
+        self.assertFalse(comp["changes_training_population"])
+        self.assertTrue(comp["architecture_only_attribution_valid"])
+        self.assertFalse(ev["epoch3_trajectory_note"]["convergence_claimed_from_3_epochs"])
 
-    def test_portable_bundle_includes_stage3b_evidence_without_heavy_artifacts(self):
+    def test_portable_bundle_includes_distilled_evidence_without_heavy_artifacts(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            zp = Path(tmpdir) / "stage3b_bundle.zip"
+            zp = Path(tmpdir) / "clean_baseline_bundle.zip"
             build_portable_bundle(REPO_ROOT, zp)
             with zipfile.ZipFile(zp, "r") as zf:
                 names = set(zf.namelist())
             for req in (
-                "manifests/stage3b_baselines_b16ac6f/STAGE3B_BASELINE_EVIDENCE.json",
-                "manifests/stage3b_baselines_b16ac6f/baseline_suite_manifest.json",
-                "manifests/stage3b_baselines_b16ac6f/baseline_comparison.json",
-                "manifests/stage3b_baselines_b16ac6f/legacy_s1_film/baseline_run_manifest.json",
-                "manifests/stage3b_baselines_b16ac6f/legacy_s1_film/epoch_history.json",
-                "manifests/stage3b_baselines_b16ac6f/legacy_s1_film/dev_eval_best.json",
-                "manifests/stage3b_baselines_b16ac6f/legacy_s1_film/dev_gt_eval_best.json",
-                "manifests/stage3b_baselines_b16ac6f/legacy_s1_film/oracle_dev_eval.json",
-                "manifests/stage3b_baselines_b16ac6f/legacy_s1_ggnn/baseline_run_manifest.json",
-                "manifests/stage3b_baselines_b16ac6f/variant_b_s1_film_retain_neg/baseline_run_manifest.json",
-                "manifests/stage3b_baselines_b16ac6f/variant_c_s1_film_ext_conf/baseline_run_manifest.json",
+                "manifests/grouped_split_seed42.json",
+                "manifests/legacy_baseline_evidence.json",
+                "manifests/official_test_protocol.json",
+                "manifests/historical_artifacts.json",
+                "configs/legacy_s1_film.json",
+                "configs/legacy_s1_ggnn.json",
             ):
                 self.assertIn(req, names, msg=f"Portable bundle missing {req}")
-            self.assertFalse(any(n.endswith(".pt") for n in names))
-            self.assertFalse(any(n.endswith(".zip") for n in names))
+            self.assertFalse(any(n.endswith((".pt", ".pth", ".zip")) for n in names))
             self.assertFalse(any("dev_predictions_best.json" in n for n in names))
-            self.assertFalse(
-                any(
-                    "stage3b_baselines_b16ac6f" in n and "runtime" in n.lower()
-                    for n in names
-                )
-            )
 
 
 if __name__ == "__main__":
