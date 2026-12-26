@@ -1,0 +1,184 @@
+{
+  "schema_version": "1.0",
+  "created_utc": "2026-12-26T02:57:14.621006+00:00",
+  "official_test_excluded": true,
+  "official_test_evaluated": false,
+  "storage_dtype": "float32",
+  "precision_mode": "first_baseline_default_float32",
+  "dataset_fingerprint": "0f6f03f350bd62b2a5c302c58e148ec6ab5d1fef441f37882bc3a6d34aab2def",
+  "split_fingerprint": "e5648f4c2bc934b8aae48aa332ca4915bcf3dcf9e50bfb4b600425233ebe89cc",
+  "output_dir": "/kaggle/working/baseline_caches",
+  "runtime_dir": "/kaggle/working/baseline_caches_runtime",
+  "detector_weights_dir": "/kaggle/working/baseline_caches_runtime/weights",
+  "directories": {
+    "fit_gt_features": "/kaggle/working/baseline_caches/fit_gt_features",
+    "dev_gt_features": "/kaggle/working/baseline_caches/dev_gt_features",
+    "dev_yolo_candidates": "/kaggle/working/baseline_caches/dev_yolo_candidates",
+    "dev_detector_features": "/kaggle/working/baseline_caches/dev_detector_features"
+  },
+  "binding_fingerprints": {
+    "fit_gt_features": "8ee44c845869a09f2fa276bd27f8a9d2a97f1d7325606ed076d7e9d7c498fa45",
+    "dev_gt_features": "c5ebfdc929029c596e519aa84121969dec92eac16152424f38b7daf433c37650",
+    "dev_yolo_candidates": "d357fcb29a9799a0aae4ac55c543da15bc66b7ed7302ee324e9f6afcbec5d29b",
+    "dev_detector_features": "bd96dd5b3bf25d2efd3eda0ba18d25dc5b6ec11598a702ce358d4d5baa32b5f2"
+  },
+  "dev_yolo_cache_fingerprint": "2cd98ffcded64059d9b3f01e94a8213c88290a59ee0191a9a476a234a77b6816",
+  "all_parity_passed": true,
+  "parity_reports": {
+    "fit_gt_features": {
+      "report_file": "parity_fit_gt.json",
+      "passed": true,
+      "binding_fingerprint": "8ee44c845869a09f2fa276bd27f8a9d2a97f1d7325606ed076d7e9d7c498fa45",
+      "feature_cache_manifest_sha256": "c5bc056ea070bb1a1fc618588fcc293f77ec95dfb32672d7aa34b7b2f1640373",
+      "sampled_images": 16,
+      "verified_crops": 152,
+      "max_abs_feature_diff": 0.0,
+      "max_abs_score_diff": 0.0,
+      "sampled_image_count": 16
+    },
+    "dev_gt_features": {
+      "report_file": "parity_dev_gt.json",
+      "passed": true,
+      "binding_fingerprint": "c5ebfdc929029c596e519aa84121969dec92eac16152424f38b7daf433c37650",
+      "feature_cache_manifest_sha256": "18f6fb6f2c70c48af7baf1799f86144b47edf5f34c1bb57880a9431dd84c8ef2",
+      "sampled_images": 16,
+      "verified_crops": 128,
+      "max_abs_feature_diff": 0.0,
+      "max_abs_score_diff": 0.0,
+      "sampled_image_count": 16
+    },
+    "dev_detector_features": {
+      "report_file": "parity_dev_detector.json",
+      "passed": true,
+      "binding_fingerprint": "bd96dd5b3bf25d2efd3eda0ba18d25dc5b6ec11598a702ce358d4d5baa32b5f2",
+      "feature_cache_manifest_sha256": "b0bc68c8762337c5179bfa1bfb20cc3300038eaacbc135f4422ea964dfc69ce2",
+      "sampled_images": 16,
+      "verified_crops": 124,
+      "max_abs_feature_diff": 0.0,
+      "max_abs_score_diff": 0.0,
+      "sampled_image_count": 16
+    }
+  },
+  "storage_usage": {
+    "total_cache_bytes": 753750186,
+    "per_cache": {
+      "fit_gt_features": {
+        "total_bytes": 502101093,
+        "shard_bytes_total": 500687600,
+        "task_prompts_bytes": 31455,
+        "progress_bytes": 689893,
+        "manifest_bytes": 692145,
+        "shard_count": 48,
+        "storage_dtype": "float32"
+      },
+      "dev_gt_features": {
+        "total_bytes": 127420389,
+        "shard_bytes_total": 127038700,
+        "task_prompts_bytes": 31455,
+        "progress_bytes": 173885,
+        "manifest_bytes": 176349,
+        "shard_count": 12,
+        "storage_dtype": "float32"
+      },
+      "dev_yolo_candidates": {
+        "total_bytes": 19164734,
+        "shard_bytes_total": 18806502,
+        "task_prompts_bytes": 0,
+        "progress_bytes": 176986,
+        "manifest_bytes": 181246,
+        "shard_count": 12,
+        "storage_dtype": null
+      },
+      "dev_detector_features": {
+        "total_bytes": 105063970,
+        "shard_bytes_total": 104676524,
+        "task_prompts_bytes": 31455,
+        "progress_bytes": 176375,
+        "manifest_bytes": 179616,
+        "shard_count": 12,
+        "storage_dtype": "float32"
+      }
+    }
+  },
+  "timing": {
+    "total_wall_clock_seconds": 7714.100315,
+    "per_cache": {
+      "fit_gt_features": {
+        "wall_clock_seconds": 5531.75205,
+        "shards_built": 48,
+        "shards_resumed": 0,
+        "images_processed_this_run": 24243,
+        "crops_encoded_this_run": 239211,
+        "images_per_second": 4.3825,
+        "crops_per_second": 43.2433
+      },
+      "dev_gt_features": {
+        "wall_clock_seconds": 1410.54949,
+        "shards_built": 12,
+        "shards_resumed": 0,
+        "images_processed_this_run": 6061,
+        "crops_encoded_this_run": 60695,
+        "images_per_second": 4.2969,
+        "crops_per_second": 43.0293
+      },
+      "dev_yolo_candidates": {
+        "wall_clock_seconds": 123.512643,
+        "shards_built": 12,
+        "shards_resumed": 0,
+        "images_processed_this_run": 6061,
+        "candidates_detected_this_run": 50005,
+        "images_per_second": 49.0719,
+        "candidates_per_second": 404.8573
+      },
+      "dev_detector_features": {
+        "wall_clock_seconds": 552.265062,
+        "shards_built": 12,
+        "shards_resumed": 0,
+        "images_processed_this_run": 6061,
+        "crops_encoded_this_run": 50005,
+        "images_per_second": 10.9748,
+        "crops_per_second": 90.5453
+      }
+    }
+  },
+  "git": {
+    "available": true,
+    "source": "bundle_provenance",
+    "git_repo_present": false,
+    "repo_root": "/kaggle/input/datasets/dpheshanranasinghe/coco-tasks-repro-code/coco_tasks_repro_b16ac6f",
+    "commit_sha": "b16ac6fc887016cd2fe5ba8100cfe2144817b442",
+    "branch": "repro/foundation-2026-12-25",
+    "is_dirty": false,
+    "status_short": [],
+    "bundle_provenance_sha256": "cb0c2400382bd2de34def84ef523cf0c6c5443d5cfcec71eab1510c62d0772be",
+    "bundle_created_utc": "2026-12-26T00:04:53.934627+00:00"
+  },
+  "environment": {
+    "python_version": "3.13.16",
+    "python_implementation": "CPython",
+    "platform": "Linux-6.18.67+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "packages": {
+      "torch": "2.11.0+cu130",
+      "torchvision": "0.26.0+cu130",
+      "numpy": "2.1.1",
+      "PIL": "13.0.0",
+      "open_clip": "4.3.0",
+      "ultralytics": "8.3.100",
+      "pycocotools": "2.0.11",
+      "onnxruntime": "not_installed",
+      "scipy": "1.16.3",
+      "sklearn": "1.6.1"
+    },
+    "hardware": {
+      "cpu_count": 4,
+      "cuda_available": true,
+      "gpu_count": 2,
+      "gpu_names": [
+        "Tesla T4",
+        "Tesla T4"
+      ],
+      "cuda_version": "13.0"
+    }
+  }
+}

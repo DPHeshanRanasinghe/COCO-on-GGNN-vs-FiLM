@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 from PIL import Image
 import torch
 
+from taskbench.bundle import build_portable_bundle
 from taskbench.config import TASK_NUMBERS, TASK_PROMPTS, task_prompts_fingerprint
 from taskbench.detectors import (
     CANDIDATE_ORDERING_RULE,
@@ -30,6 +33,14 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 OFFICIAL_SPLIT_PATH = (
     REPO_ROOT / "manifests" / "preflight_150a540" / "grouped_split_seed42.json"
 )
+PREFLIGHT_EVIDENCE_PATH = (
+    REPO_ROOT / "manifests" / "preflight_150a540" / "PREFLIGHT_EVIDENCE.json"
+)
+STAGE2_EVIDENCE_PATH = (
+    REPO_ROOT / "manifests" / "stage2_smoke_93dafbe" / "STAGE2_SMOKE_EVIDENCE.json"
+)
+STAGE3A_EVIDENCE_DIR = REPO_ROOT / "manifests" / "stage3a_cache_b16ac6f"
+STAGE3A_EVIDENCE_PATH = STAGE3A_EVIDENCE_DIR / "STAGE3A_CACHE_EVIDENCE.json"
 
 
 def _reject_nan(token: str) -> None:
@@ -1193,6 +1204,239 @@ class TestBuildAllAndCLI(unittest.TestCase):
         self.assertEqual(a5.command, "build-all")
         self.assertEqual(a5.shard_size, 512)
         self.assertTrue(a5.resume)
+
+
+class TestSavedStage3ACacheEvidence(unittest.TestCase):
+    def test_saved_stage3a_cache_evidence_integrity_and_continuity(self):
+        self.assertTrue(STAGE3A_EVIDENCE_PATH.is_file())
+        ev = _read_strict_json(STAGE3A_EVIDENCE_PATH)
+        preflight_ev = _read_strict_json(PREFLIGHT_EVIDENCE_PATH)
+        stage2_ev = _read_strict_json(STAGE2_EVIDENCE_PATH)
+
+        # Scope & provenance invariants.
+        self.assertEqual(
+            ev["evidence_type"],
+            "full_fit_dev_baseline_caches_and_parity_verification",
+        )
+        self.assertFalse(ev["official_test_evaluated"])
+        self.assertTrue(ev["official_test_excluded"])
+        self.assertFalse(ev["contains_benchmark_results"])
+        self.assertFalse(ev["contains_official_test_results"])
+        self.assertFalse(ev["contains_model_training_results"])
+        self.assertEqual(
+            ev["source_commit"], "b16ac6fc887016cd2fe5ba8100cfe2144817b442"
+        )
+        self.assertFalse(ev["source_git_dirty"])
+        self.assertTrue(ev["nested_matches_outer_entries"])
+        self.assertFalse(ev["nested_contains_full_shards"])
+        self.assertEqual(ev["kaggle_provenance"]["kaggle_notebook"], "unknown")
+        self.assertEqual(
+            ev["kaggle_provenance"]["kaggle_notebook_version"], "unknown"
+        )
+        self.assertIsInstance(ev["pipeline_duration_seconds"], float)
+        self.assertGreater(ev["pipeline_duration_seconds"], 0.0)
+        self.assertEqual(ev["total_kaggle_runtime_seconds"], "unknown")
+
+        # Precision, pins & continuity with preflight and Stage-2 smoke.
+        self.assertEqual(ev["storage_dtype"], "float32")
+        self.assertEqual(ev["compute_dtype"], "float32")
+        self.assertEqual(ev["precision_mode"], "first_baseline_default_float32")
+        self.assertFalse(ev["silent_whole_image_fallback_used"])
+        self.assertEqual(ev["split_counts"]["fit_unique_images"], 24243)
+        self.assertEqual(ev["split_counts"]["dev_unique_images"], 6061)
+        self.assertEqual(ev["split_counts"]["fit_dev_overlap"], 0)
+        self.assertEqual(ev["split_counts"]["total_skipped_degenerate_boxes"], 0)
+
+        self.assertEqual(
+            ev["dataset_fingerprint"], preflight_ev["dataset_fingerprint"]
+        )
+        self.assertEqual(ev["split_fingerprint"], preflight_ev["split_fingerprint"])
+        self.assertEqual(
+            ev["task_prompts_fingerprint"], task_prompts_fingerprint(TASK_PROMPTS)
+        )
+        self.assertTrue(ev["encoder"]["encoder_frozen_verified"])
+        self.assertEqual(
+            ev["encoder"]["weights_sha256_before"],
+            ev["encoder"]["weights_sha256_after"],
+        )
+        self.assertEqual(
+            ev["encoder"]["weights_sha256_before"],
+            stage2_ev["encoder"]["weights_sha256_before"],
+        )
+        self.assertEqual(ev["packages"]["ultralytics"], "8.3.100")
+        self.assertTrue(ev["packages"]["ultralytics_version_pin_verified"])
+        self.assertTrue(ev["detector"]["weights_pin_verified"])
+        self.assertEqual(
+            ev["detector"]["weights_sha256"], fc.VERIFIED_YOLOV8N_WEIGHTS_SHA256
+        )
+        self.assertEqual(
+            ev["detector"]["weights_sha256"],
+            stage2_ev["detector_cache"]["detector"]["weights_sha256"],
+        )
+        self.assertEqual(
+            ev["detector"]["coco_category_mapping_fingerprint"],
+            coco_category_mapping_fingerprint(),
+        )
+
+        # Explicit reports vs full shards distinction and runtime separation.
+        vd = ev["verification_distinction"]
+        rep = vd["reports_available_and_verified"]
+        shd = vd["full_shards_available_and_verified"]
+        self.assertEqual(rep["total_files"], 14)
+        self.assertEqual(rep["archived_in_git_count"], 10)
+        self.assertEqual(rep["excluded_progress_files_count"], 4)
+        self.assertTrue(rep["present_in_outer_results_zip"])
+        self.assertTrue(rep["present_in_nested_summary_zip"])
+        self.assertTrue(rep["byte_for_byte_identical_outer_vs_nested"])
+
+        self.assertTrue(shd["present_and_verified_in_outer_results_zip"])
+        self.assertFalse(shd["present_in_nested_summary_zip"])
+        self.assertTrue(shd["omitted_from_summary_zip"])
+        self.assertFalse(shd["archived_in_git"])
+        self.assertEqual(shd["total_shard_files"], 84)
+        self.assertEqual(shd["verified_shard_sha256_count"], 84)
+        self.assertEqual(shd["total_task_prompt_files"], 3)
+        self.assertEqual(shd["verified_task_prompt_sha256_count"], 3)
+        self.assertTrue(shd["exact_split_coverage_verified"])
+        self.assertTrue(shd["spot_loaded_pt_shards_weights_only_true"]["all_torch_float32"])
+        self.assertTrue(shd["spot_loaded_pt_shards_weights_only_true"]["all_finite"])
+
+        sep = ev["runtime_vs_exportable_separation"]
+        self.assertTrue(sep["verified"])
+        self.assertEqual(sep["runtime_files_leaked_into_exportable_dir"], 0)
+
+        # Zero .pt / shard / zip / runtime / shard_progress binaries inside manifests/stage3a_cache_b16ac6f/.
+        archived_paths_on_disk = set()
+        for p in STAGE3A_EVIDENCE_DIR.rglob("*"):
+            if p.is_file():
+                rel = p.relative_to(STAGE3A_EVIDENCE_DIR).as_posix()
+                archived_paths_on_disk.add(rel)
+                self.assertNotIn(
+                    p.suffix.lower(),
+                    {".pt", ".pth", ".zip", ".safetensors"},
+                    msg=f"Unexpected binary artifact in Stage-3A evidence dir: {p}",
+                )
+                self.assertFalse(
+                    p.name.startswith("cand_shard_") or p.name.startswith("shard_"),
+                    msg=f"Shard or progress file must stay outside git: {p}",
+                )
+                self.assertNotIn("runtime", rel.lower())
+
+        # Exact 10 archived files + STAGE3A_CACHE_EVIDENCE.json on disk, exact sizes & SHA256s.
+        self.assertEqual(len(ev["files"]), 10)
+        self.assertEqual(
+            archived_paths_on_disk,
+            set(ev["files"].keys()) | {"STAGE3A_CACHE_EVIDENCE.json"},
+        )
+        for rel, meta in ev["files"].items():
+            fp = STAGE3A_EVIDENCE_DIR / rel
+            self.assertTrue(fp.is_file(), msg=f"Missing archived Stage-3A file: {rel}")
+            self.assertEqual(fp.stat().st_size, meta["size_bytes"])
+            self.assertEqual(fc.sha256_file(fp), meta["sha256"])
+            if fp.suffix == ".json":
+                _read_strict_json(fp)
+
+        # Cross-check archived cache_build_summary.json, all 4 cache_manifest.json, and all 3 parity reports.
+        summary = _read_strict_json(STAGE3A_EVIDENCE_DIR / "cache_build_summary.json")
+        self.assertEqual(summary["git"]["commit_sha"], ev["source_commit"])
+        self.assertEqual(summary["storage_dtype"], "float32")
+        self.assertTrue(summary["all_parity_passed"])
+        self.assertTrue(summary["official_test_excluded"])
+        self.assertFalse(summary["official_test_evaluated"])
+
+        manifests = {
+            slot: _read_strict_json(STAGE3A_EVIDENCE_DIR / slot / "cache_manifest.json")
+            for slot in (
+                "fit_gt_features",
+                "dev_gt_features",
+                "dev_yolo_candidates",
+                "dev_detector_features",
+            )
+        }
+        parity_map = {
+            "fit_gt_features": _read_strict_json(
+                STAGE3A_EVIDENCE_DIR / "parity_fit_gt.json"
+            ),
+            "dev_gt_features": _read_strict_json(
+                STAGE3A_EVIDENCE_DIR / "parity_dev_gt.json"
+            ),
+            "dev_detector_features": _read_strict_json(
+                STAGE3A_EVIDENCE_DIR / "parity_dev_detector.json"
+            ),
+        }
+        for slot, prep in parity_map.items():
+            m = manifests[slot]
+            self.assertTrue(prep["passed"], msg=slot)
+            self.assertTrue(prep["feature_parity"]["passed"], msg=slot)
+            self.assertTrue(prep["score_parity"]["passed"], msg=slot)
+            self.assertTrue(prep["official_test_excluded"], msg=slot)
+            self.assertFalse(prep["official_test_evaluated"], msg=slot)
+            self.assertEqual(prep["storage_dtype"], "float32", msg=slot)
+            self.assertGreater(prep["sampled_images"], 0, msg=slot)
+            self.assertGreater(prep["verified_crops"], 0, msg=slot)
+            self.assertEqual(
+                prep["binding_fingerprint"], m["binding_fingerprint"], msg=slot
+            )
+            self.assertEqual(
+                prep["feature_cache_manifest_sha256"],
+                ev["files"][f"{slot}/cache_manifest.json"]["sha256"],
+                msg=slot,
+            )
+            self.assertEqual(
+                prep["feature_cache_created_utc"], m["created_utc"], msg=slot
+            )
+            expected_shard_hashes = {
+                str(s["shard_index"]): s["sha256"] for s in m["shards"]
+            }
+            self.assertEqual(
+                prep["feature_cache_shard_hashes"], expected_shard_hashes, msg=slot
+            )
+            recomputed_shards_fp = hashlib.sha256(
+                json.dumps(
+                    expected_shard_hashes, sort_keys=True, separators=(",", ":")
+                ).encode("utf-8")
+            ).hexdigest()
+            self.assertEqual(
+                prep["feature_cache_shards_fingerprint"],
+                recomputed_shards_fp,
+                msg=slot,
+            )
+
+        det_prep = parity_map["dev_detector_features"]
+        self.assertEqual(
+            det_prep["candidate_cache_manifest_sha256"],
+            ev["files"]["dev_yolo_candidates/cache_manifest.json"]["sha256"],
+        )
+        self.assertEqual(
+            det_prep["candidate_cache_fingerprint"],
+            manifests["dev_yolo_candidates"]["cache_fingerprint"],
+        )
+        self.assertEqual(
+            det_prep["detector_weights_sha256"], fc.VERIFIED_YOLOV8N_WEIGHTS_SHA256
+        )
+
+    def test_portable_bundle_includes_stage3a_evidence_without_shards(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            zp = Path(tmpdir) / "stage3a_bundle.zip"
+            build_portable_bundle(REPO_ROOT, zp)
+            with zipfile.ZipFile(zp, "r") as zf:
+                names = set(zf.namelist())
+            for req in (
+                "manifests/stage3a_cache_b16ac6f/STAGE3A_CACHE_EVIDENCE.json",
+                "manifests/stage3a_cache_b16ac6f/cache_build_summary.json",
+                "manifests/stage3a_cache_b16ac6f/parity_fit_gt.json",
+                "manifests/stage3a_cache_b16ac6f/parity_dev_gt.json",
+                "manifests/stage3a_cache_b16ac6f/parity_dev_detector.json",
+                "manifests/stage3a_cache_b16ac6f/fit_gt_features/cache_manifest.json",
+                "manifests/stage3a_cache_b16ac6f/dev_gt_features/cache_manifest.json",
+                "manifests/stage3a_cache_b16ac6f/dev_yolo_candidates/cache_manifest.json",
+                "manifests/stage3a_cache_b16ac6f/dev_detector_features/cache_manifest.json",
+            ):
+                self.assertIn(req, names, msg=f"Portable bundle missing {req}")
+            self.assertFalse(any(n.endswith(".pt") for n in names))
+            self.assertFalse(any("cand_shard_" in n for n in names))
+            self.assertFalse(any("shard_progress.json" in n for n in names))
+            self.assertFalse(any("baseline_caches_runtime" in n for n in names))
 
 
 if __name__ == "__main__":
