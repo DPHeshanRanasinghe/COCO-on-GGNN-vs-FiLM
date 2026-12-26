@@ -1,0 +1,156 @@
+{
+  "schema_version": "1.0",
+  "config_name": "legacy_s1_ggnn",
+  "training_population": "positive_only_fit_pairs",
+  "total_epochs": 3,
+  "completed_epochs": 3,
+  "selection_metric": "dev_detector_macro_ap50",
+  "selection_tie_break": "higher_macro_ap_coco_then_lower_epoch",
+  "selected_epoch": 3,
+  "selected_dev_macro_ap50": 0.27450193542562606,
+  "selected_dev_macro_ap_coco": 0.1915614673195425,
+  "official_test_evaluated": false,
+  "contains_official_test_results": false,
+  "threshold_tuning_performed": false,
+  "abstain_below": null,
+  "epochs": [
+    {
+      "epoch": 1,
+      "train": {
+        "epoch": 1,
+        "steps": 20445,
+        "global_step_start": 1,
+        "global_step_end": 20445,
+        "first_loss": 0.6879497170448303,
+        "final_loss": 0.4857478141784668,
+        "mean_loss": 0.3378518329522514,
+        "mean_grad_norm": 1.6704777522015501,
+        "max_grad_norm": 219.7496835418115,
+        "steps_on_positive_pairs": 20445,
+        "steps_on_negative_only_pairs": 0,
+        "total_boxes_seen": 226900,
+        "all_losses_and_grads_finite": true
+      },
+      "dev_detector": {
+        "macro_ap50": 0.2525001048582886,
+        "macro_ap_coco": 0.17759141191892944,
+        "preferred_proposal_image_recall": 0.7167709147771697,
+        "oracle_preferred_instance_recall": 0.5452733485193622,
+        "conditional_selection_accuracy": 0.7545677665666758,
+        "top1_success_positive": 0.540852228303362,
+        "negative_false_selection_rate": 0.9909278350515464,
+        "unique_dev_images": 6061,
+        "total_task_image_pairs": 9966,
+        "abstain_below": null
+      },
+      "dev_gt": {
+        "macro_ap50": 0.5009598584439731,
+        "macro_ap_coco": 0.4995799092244649,
+        "top1_success_positive": 0.7619233776387803,
+        "negative_false_selection_rate": 0.9950515463917525,
+        "unique_dev_images": 6061,
+        "total_task_image_pairs": 9966
+      },
+      "timing": {
+        "train_seconds": 131.126692,
+        "dev_eval_seconds": 28.667597,
+        "dev_gt_eval_seconds": 29.965116
+      },
+      "resumed_from_disk": false,
+      "checkpoint_path": "/kaggle/working/baseline_3epoch/legacy_s1_ggnn/checkpoints/epoch_01.pt",
+      "checkpoint_sha256": "895547c66df2aa92d1143c5f1171d02d8cb465c9e503723bd4c14bbf5e76e3e3"
+    },
+    {
+      "epoch": 2,
+      "train": {
+        "epoch": 2,
+        "steps": 20445,
+        "global_step_start": 20446,
+        "global_step_end": 40890,
+        "first_loss": 0.22633355855941772,
+        "final_loss": 0.06151851266622543,
+        "mean_loss": 0.30846119088833457,
+        "mean_grad_norm": 3.024259716625465,
+        "max_grad_norm": 338.50196611550007,
+        "steps_on_positive_pairs": 20445,
+        "steps_on_negative_only_pairs": 0,
+        "total_boxes_seen": 226900,
+        "all_losses_and_grads_finite": true
+      },
+      "dev_detector": {
+        "macro_ap50": 0.25787797000011825,
+        "macro_ap_coco": 0.1828512077028186,
+        "preferred_proposal_image_recall": 0.7167709147771697,
+        "oracle_preferred_instance_recall": 0.5452733485193622,
+        "conditional_selection_accuracy": 0.7611126261248977,
+        "top1_success_positive": 0.5455433932759969,
+        "negative_false_selection_rate": 0.9909278350515464,
+        "unique_dev_images": 6061,
+        "total_task_image_pairs": 9966,
+        "abstain_below": null
+      },
+      "dev_gt": {
+        "macro_ap50": 0.49062033365493846,
+        "macro_ap_coco": 0.48914483400537173,
+        "top1_success_positive": 0.7574276778733385,
+        "negative_false_selection_rate": 0.9950515463917525,
+        "unique_dev_images": 6061,
+        "total_task_image_pairs": 9966
+      },
+      "timing": {
+        "train_seconds": 130.066168,
+        "dev_eval_seconds": 30.339475,
+        "dev_gt_eval_seconds": 29.229463
+      },
+      "resumed_from_disk": false,
+      "checkpoint_path": "/kaggle/working/baseline_3epoch/legacy_s1_ggnn/checkpoints/epoch_02.pt",
+      "checkpoint_sha256": "84797ace41480442243f4f04803aaf897b36b7ad348446eb9554b6ccdcdbd6df"
+    },
+    {
+      "epoch": 3,
+      "train": {
+        "epoch": 3,
+        "steps": 20445,
+        "global_step_start": 40891,
+        "global_step_end": 61335,
+        "first_loss": 0.06312796473503113,
+        "final_loss": 0.3901996314525604,
+        "mean_loss": 0.30263669546503275,
+        "mean_grad_norm": 3.342256297213799,
+        "max_grad_norm": 579.6260734761394,
+        "steps_on_positive_pairs": 20445,
+        "steps_on_negative_only_pairs": 0,
+        "total_boxes_seen": 226900,
+        "all_losses_and_grads_finite": true
+      },
+      "dev_detector": {
+        "macro_ap50": 0.27450193542562606,
+        "macro_ap_coco": 0.1915614673195425,
+        "preferred_proposal_image_recall": 0.7167709147771697,
+        "oracle_preferred_instance_recall": 0.5452733485193622,
+        "conditional_selection_accuracy": 0.7837469320970821,
+        "top1_success_positive": 0.5617670054730258,
+        "negative_false_selection_rate": 0.9909278350515464,
+        "unique_dev_images": 6061,
+        "total_task_image_pairs": 9966,
+        "abstain_below": null
+      },
+      "dev_gt": {
+        "macro_ap50": 0.51234806910434,
+        "macro_ap_coco": 0.510858670268487,
+        "top1_success_positive": 0.766223612197029,
+        "negative_false_selection_rate": 0.9950515463917525,
+        "unique_dev_images": 6061,
+        "total_task_image_pairs": 9966
+      },
+      "timing": {
+        "train_seconds": 131.340928,
+        "dev_eval_seconds": 29.470827,
+        "dev_gt_eval_seconds": 30.23579
+      },
+      "resumed_from_disk": false,
+      "checkpoint_path": "/kaggle/working/baseline_3epoch/legacy_s1_ggnn/checkpoints/epoch_03.pt",
+      "checkpoint_sha256": "a3731ae109e904a37bcf7abf4defa376c2230556bc1bc65ac31b7bf587160bd7"
+    }
+  ]
+}

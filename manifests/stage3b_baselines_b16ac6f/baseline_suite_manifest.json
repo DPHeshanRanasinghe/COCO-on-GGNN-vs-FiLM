@@ -1,0 +1,199 @@
+{
+  "schema_version": "1.0",
+  "created_utc": "2026-12-26T09:28:02.931247+00:00",
+  "official_test_evaluated": false,
+  "contains_official_test_results": false,
+  "threshold_tuning_performed": false,
+  "abstain_below": null,
+  "output_dir": "/kaggle/working/baseline_3epoch",
+  "configs_run": [
+    "legacy_s1_film",
+    "legacy_s1_ggnn",
+    "variant_b_s1_film_retain_neg",
+    "variant_c_s1_film_ext_conf"
+  ],
+  "run_dirs": {
+    "legacy_s1_film": "/kaggle/working/baseline_3epoch/legacy_s1_film",
+    "legacy_s1_ggnn": "/kaggle/working/baseline_3epoch/legacy_s1_ggnn",
+    "variant_b_s1_film_retain_neg": "/kaggle/working/baseline_3epoch/variant_b_s1_film_retain_neg",
+    "variant_c_s1_film_ext_conf": "/kaggle/working/baseline_3epoch/variant_c_s1_film_ext_conf"
+  },
+  "comparison_path": "/kaggle/working/baseline_3epoch/baseline_comparison.json",
+  "selection_summary": {
+    "legacy_s1_film": {
+      "selection_metric": "dev_detector_macro_ap50",
+      "selection_tie_break": "higher_macro_ap_coco_then_lower_epoch",
+      "selected_epoch": 3,
+      "best_checkpoint_path": "/kaggle/working/baseline_3epoch/legacy_s1_film/checkpoints/best_dev.pt",
+      "best_checkpoint_sha256": "db625f023f69ff45bbecd414a538fed2a152ec8e3b6e399eefd791e1b970c1f0",
+      "best_dev_macro_ap50": 0.3085985801431222,
+      "best_dev_macro_ap_coco": 0.22194159810747507,
+      "oracle_dev_macro_ap50": 0.5262137472077739,
+      "oracle_dev_macro_ap_coco": 0.39734463131714215,
+      "oracle_minus_best_ap50": 0.21761516706465173,
+      "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping).",
+      "selection_ceiling": {
+        "preferred_proposal_image_recall": 0.7167709147771697,
+        "oracle_top1_success_positive": 0.7167709147771697,
+        "best_model_top1_success_positive": 0.5496481626270524,
+        "note": "For the fixed detector proposal set, preferred_proposal_image_recall / oracle top1_success_positive (conditional_selection_accuracy == 1.0) provides the relevant top-1 selection ceiling."
+      },
+      "per_epoch_dev_macro_ap50": {
+        "1": 0.2955459875776089,
+        "2": 0.3078530129357794,
+        "3": 0.3085985801431222
+      },
+      "per_epoch_dev_macro_ap_coco": {
+        "1": 0.2138771026389372,
+        "2": 0.22153455281792206,
+        "3": 0.22194159810747507
+      }
+    },
+    "legacy_s1_ggnn": {
+      "selection_metric": "dev_detector_macro_ap50",
+      "selection_tie_break": "higher_macro_ap_coco_then_lower_epoch",
+      "selected_epoch": 3,
+      "best_checkpoint_path": "/kaggle/working/baseline_3epoch/legacy_s1_ggnn/checkpoints/best_dev.pt",
+      "best_checkpoint_sha256": "7e1f236bece2e6024afc29c4e68779dae34e3d61f3c516a3186e69fb7cb893ec",
+      "best_dev_macro_ap50": 0.27450193542562606,
+      "best_dev_macro_ap_coco": 0.1915614673195425,
+      "oracle_dev_macro_ap50": 0.5262137472077739,
+      "oracle_dev_macro_ap_coco": 0.39734463131714215,
+      "oracle_minus_best_ap50": 0.25171181178214785,
+      "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping).",
+      "selection_ceiling": {
+        "preferred_proposal_image_recall": 0.7167709147771697,
+        "oracle_top1_success_positive": 0.7167709147771697,
+        "best_model_top1_success_positive": 0.5617670054730258,
+        "note": "For the fixed detector proposal set, preferred_proposal_image_recall / oracle top1_success_positive (conditional_selection_accuracy == 1.0) provides the relevant top-1 selection ceiling."
+      },
+      "per_epoch_dev_macro_ap50": {
+        "1": 0.2525001048582886,
+        "2": 0.25787797000011825,
+        "3": 0.27450193542562606
+      },
+      "per_epoch_dev_macro_ap_coco": {
+        "1": 0.17759141191892944,
+        "2": 0.1828512077028186,
+        "3": 0.1915614673195425
+      }
+    },
+    "variant_b_s1_film_retain_neg": {
+      "selection_metric": "dev_detector_macro_ap50",
+      "selection_tie_break": "higher_macro_ap_coco_then_lower_epoch",
+      "selected_epoch": 3,
+      "best_checkpoint_path": "/kaggle/working/baseline_3epoch/variant_b_s1_film_retain_neg/checkpoints/best_dev.pt",
+      "best_checkpoint_sha256": "7de6fb62390eb11e1ac4f4ff9fa0504ac95dad6e5293db0a38f67c5e6442c83e",
+      "best_dev_macro_ap50": 0.3299175463991051,
+      "best_dev_macro_ap_coco": 0.23621874410710983,
+      "oracle_dev_macro_ap50": 0.5262137472077739,
+      "oracle_dev_macro_ap_coco": 0.39734463131714215,
+      "oracle_minus_best_ap50": 0.19629620080866883,
+      "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping).",
+      "selection_ceiling": {
+        "preferred_proposal_image_recall": 0.7167709147771697,
+        "oracle_top1_success_positive": 0.7167709147771697,
+        "best_model_top1_success_positive": 0.5517982799061767,
+        "note": "For the fixed detector proposal set, preferred_proposal_image_recall / oracle top1_success_positive (conditional_selection_accuracy == 1.0) provides the relevant top-1 selection ceiling."
+      },
+      "per_epoch_dev_macro_ap50": {
+        "1": 0.3226899832766012,
+        "2": 0.3269481496569671,
+        "3": 0.3299175463991051
+      },
+      "per_epoch_dev_macro_ap_coco": {
+        "1": 0.2308515913625287,
+        "2": 0.23399718894885288,
+        "3": 0.23621874410710983
+      }
+    },
+    "variant_c_s1_film_ext_conf": {
+      "selection_metric": "dev_detector_macro_ap50",
+      "selection_tie_break": "higher_macro_ap_coco_then_lower_epoch",
+      "selected_epoch": 3,
+      "best_checkpoint_path": "/kaggle/working/baseline_3epoch/variant_c_s1_film_ext_conf/checkpoints/best_dev.pt",
+      "best_checkpoint_sha256": "1fa13c852e08949a417a430c9fbf9aa156e452b7f37e5fb47065e0f737a31348",
+      "best_dev_macro_ap50": 0.33464263584919907,
+      "best_dev_macro_ap_coco": 0.2384806389861937,
+      "oracle_dev_macro_ap50": 0.5262137472077739,
+      "oracle_dev_macro_ap_coco": 0.39734463131714215,
+      "oracle_minus_best_ap50": 0.19157111135857485,
+      "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping).",
+      "selection_ceiling": {
+        "preferred_proposal_image_recall": 0.7167709147771697,
+        "oracle_top1_success_positive": 0.7167709147771697,
+        "best_model_top1_success_positive": 0.5666536356528538,
+        "note": "For the fixed detector proposal set, preferred_proposal_image_recall / oracle top1_success_positive (conditional_selection_accuracy == 1.0) provides the relevant top-1 selection ceiling."
+      },
+      "per_epoch_dev_macro_ap50": {
+        "1": 0.3270063048993701,
+        "2": 0.33226047139529497,
+        "3": 0.33464263584919907
+      },
+      "per_epoch_dev_macro_ap_coco": {
+        "1": 0.23241097241403375,
+        "2": 0.23721796213484364,
+        "3": 0.2384806389861937
+      }
+    }
+  },
+  "timing": {
+    "per_run_wall_clock_seconds": {
+      "legacy_s1_film": 564.879791,
+      "legacy_s1_ggnn": 600.907458,
+      "variant_b_s1_film_retain_neg": 860.987773,
+      "variant_c_s1_film_ext_conf": 850.127933
+    },
+    "suite_wall_clock_seconds": 2880.659391
+  },
+  "storage_usage": {
+    "total_suite_output_bytes": 298649069,
+    "per_run_output_bytes": {
+      "legacy_s1_film": 72618120,
+      "legacy_s1_ggnn": 80578191,
+      "variant_b_s1_film_retain_neg": 72637630,
+      "variant_c_s1_film_ext_conf": 72722287
+    },
+    "referenced_cache_bytes": 753750186
+  },
+  "git": {
+    "available": true,
+    "source": "bundle_provenance",
+    "git_repo_present": false,
+    "repo_root": "/kaggle/input/datasets/dpheshanranasinghe/coco-tasks-repro-code/coco_tasks_repro_b16ac6f",
+    "commit_sha": "b16ac6fc887016cd2fe5ba8100cfe2144817b442",
+    "branch": "repro/foundation-2026-12-25",
+    "is_dirty": false,
+    "status_short": [],
+    "bundle_provenance_sha256": "cb0c2400382bd2de34def84ef523cf0c6c5443d5cfcec71eab1510c62d0772be",
+    "bundle_created_utc": "2026-12-26T00:04:53.934627+00:00"
+  },
+  "environment": {
+    "python_version": "3.13.16",
+    "python_implementation": "CPython",
+    "platform": "Linux-6.18.67+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "packages": {
+      "torch": "2.11.0+cu130",
+      "torchvision": "0.26.0+cu130",
+      "numpy": "2.1.1",
+      "PIL": "13.0.0",
+      "open_clip": "4.3.0",
+      "ultralytics": "8.3.100",
+      "pycocotools": "2.0.11",
+      "onnxruntime": "not_installed",
+      "scipy": "1.16.3",
+      "sklearn": "1.6.1"
+    },
+    "hardware": {
+      "cpu_count": 4,
+      "cuda_available": true,
+      "gpu_count": 2,
+      "gpu_names": [
+        "Tesla T4",
+        "Tesla T4"
+      ],
+      "cuda_version": "13.0"
+    }
+  }
+}

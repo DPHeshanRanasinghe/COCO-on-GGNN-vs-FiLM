@@ -1,0 +1,868 @@
+{
+  "schema_version": "1.0",
+  "created_utc": "2026-12-26T09:28:02.902009+00:00",
+  "official_test_evaluated": false,
+  "contains_official_test_results": false,
+  "threshold_tuning_performed": false,
+  "abstain_below": null,
+  "historical_checkpoints_excluded": true,
+  "shared_provenance": {
+    "dataset_fingerprint": "0f6f03f350bd62b2a5c302c58e148ec6ab5d1fef441f37882bc3a6d34aab2def",
+    "split_fingerprint": "e5648f4c2bc934b8aae48aa332ca4915bcf3dcf9e50bfb4b600425233ebe89cc",
+    "task_prompts_fingerprint": "a154a113877bcf92cd8e74f80e6d54dc833e0892bfdd16cec5cbbeceb66a9036",
+    "encoder_weights_sha256": "746742d3efe1d17f7dd157d8d2e9f3b171df5173ac891a60f0b9f76e638cc7b9",
+    "dev_yolo_cache_fingerprint": "2cd98ffcded64059d9b3f01e94a8213c88290a59ee0191a9a476a234a77b6816",
+    "detector_weights_sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36"
+  },
+  "unique_dev_images": 6061,
+  "total_task_image_pairs": 9966,
+  "oracle_diagnostic_reference": {
+    "macro_ap50": 0.5262137472077739,
+    "macro_ap_coco": 0.39734463131714215,
+    "is_proven_mathematical_ap_upper_bound": false,
+    "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping).",
+    "selection_ceiling": {
+      "preferred_proposal_image_recall": 0.7167709147771697,
+      "oracle_top1_success_positive": 0.7167709147771697,
+      "oracle_preferred_instance_recall": 0.5452733485193622,
+      "conditional_selection_accuracy": 1.0,
+      "negative_false_selection_rate": 0.0,
+      "note": "For the fixed detector proposal set, preferred_proposal_image_recall / oracle top1_success_positive (conditional_selection_accuracy == 1.0) provides the relevant top-1 selection ceiling."
+    }
+  },
+  "oracle_ceiling": {
+    "macro_ap50": 0.5262137472077739,
+    "macro_ap_coco": 0.39734463131714215,
+    "preferred_proposal_image_recall": 0.7167709147771697,
+    "oracle_preferred_instance_recall": 0.5452733485193622,
+    "conditional_selection_accuracy": 1.0,
+    "top1_success_positive": 0.7167709147771697,
+    "negative_false_selection_rate": 0.0,
+    "is_proven_mathematical_ap_upper_bound": false,
+    "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping).",
+    "selection_ceiling_note": "For the fixed detector proposal set, preferred_proposal_image_recall / oracle top1_success_positive (conditional_selection_accuracy == 1.0) provides the relevant top-1 selection ceiling."
+  },
+  "run_order": [
+    "legacy_s1_film",
+    "legacy_s1_ggnn",
+    "variant_b_s1_film_retain_neg",
+    "variant_c_s1_film_ext_conf"
+  ],
+  "runs": {
+    "legacy_s1_film": {
+      "config_name": "legacy_s1_film",
+      "run_dir": "/kaggle/working/baseline_3epoch/legacy_s1_film",
+      "manifest_path": "/kaggle/working/baseline_3epoch/legacy_s1_film/baseline_run_manifest.json",
+      "head_id": "film_legacy",
+      "variant_kind": "legacy",
+      "retain_negative_pairs": false,
+      "internal_confidence": true,
+      "external_confidence": true,
+      "loss_type": "bce",
+      "score_semantics": "prob_sigmoid_in_head",
+      "training_population": "positive_only_fit_pairs",
+      "selected_epoch": 3,
+      "best_checkpoint_sha256": "db625f023f69ff45bbecd414a538fed2a152ec8e3b6e399eefd791e1b970c1f0",
+      "metrics": {
+        "macro_ap50": 0.3085985801431222,
+        "macro_ap_coco": 0.22194159810747507,
+        "conditional_selection_accuracy": 0.7668393782383419,
+        "top1_success_positive": 0.5496481626270524,
+        "negative_false_selection_rate": 0.9909278350515464,
+        "preferred_proposal_image_recall": 0.7167709147771697,
+        "oracle_preferred_instance_recall": 0.5452733485193622,
+        "oracle_reference_diff_ap50": 0.21761516706465173,
+        "oracle_reference_diff_ap_coco": 0.17540303320966708,
+        "oracle_ceiling_gap_ap50": 0.21761516706465173,
+        "oracle_ceiling_gap_ap_coco": 0.17540303320966708,
+        "selection_ceiling_gap_top1_positive": 0.1671227521501173,
+        "per_task_ap50": {
+          "1": 0.3335006234228606,
+          "2": 0.31353119904301485,
+          "3": 0.387447834568218,
+          "4": 0.37837839208945584,
+          "5": 0.4455288810446778,
+          "6": 0.1272758678964105,
+          "7": 0.43022674245050385,
+          "8": 0.17937210372002213,
+          "9": 0.13951442500546943,
+          "10": 0.4630898522114364,
+          "11": 0.17687634522600773,
+          "12": 0.16351956234307966,
+          "13": 0.34089156995470216,
+          "14": 0.4412267230278515
+        }
+      },
+      "fit_sample_ledger": {
+        "retained_pairs": 20445,
+        "retained_positive_pairs": 20445,
+        "retained_negative_only_pairs": 0,
+        "dropped_negative_only_pairs": 19918
+      },
+      "timing": {
+        "cache_load_seconds": 48.943718,
+        "per_epoch_train_seconds": {
+          "1": 113.530946,
+          "2": 112.144437,
+          "3": 112.540537
+        },
+        "per_epoch_dev_eval_seconds": {
+          "1": 26.709126,
+          "2": 26.491534,
+          "3": 26.411017
+        },
+        "per_epoch_dev_gt_eval_seconds": {
+          "1": 26.532002,
+          "2": 25.990432,
+          "3": 27.146654
+        },
+        "total_train_seconds": 338.21592,
+        "total_dev_eval_seconds": 79.611677,
+        "oracle_eval_seconds": 7.328715,
+        "oracle_eval_reused": false,
+        "export_seconds": 4.526928,
+        "total_wall_clock_seconds": 564.879791
+      },
+      "storage_usage": {
+        "checkpoints_bytes": 33269376,
+        "predictions_bytes": 39214795,
+        "eval_artifacts_bytes": 117953,
+        "manifest_bytes": 15996,
+        "total_output_bytes": 72618120,
+        "referenced_cache_bytes": 753750186,
+        "referenced_cache_breakdown": {
+          "fit_gt_cache_bytes": 502101093,
+          "dev_yolo_cache_bytes": 19164734,
+          "dev_det_feature_cache_bytes": 105063970,
+          "dev_gt_cache_bytes": 127420389,
+          "total_referenced_cache_bytes": 753750186
+        }
+      }
+    },
+    "legacy_s1_ggnn": {
+      "config_name": "legacy_s1_ggnn",
+      "run_dir": "/kaggle/working/baseline_3epoch/legacy_s1_ggnn",
+      "manifest_path": "/kaggle/working/baseline_3epoch/legacy_s1_ggnn/baseline_run_manifest.json",
+      "head_id": "ggnn_legacy",
+      "variant_kind": "legacy",
+      "retain_negative_pairs": false,
+      "internal_confidence": true,
+      "external_confidence": true,
+      "loss_type": "bce",
+      "score_semantics": "prob_sigmoid_in_head",
+      "training_population": "positive_only_fit_pairs",
+      "selected_epoch": 3,
+      "best_checkpoint_sha256": "7e1f236bece2e6024afc29c4e68779dae34e3d61f3c516a3186e69fb7cb893ec",
+      "metrics": {
+        "macro_ap50": 0.27450193542562606,
+        "macro_ap_coco": 0.1915614673195425,
+        "conditional_selection_accuracy": 0.7837469320970821,
+        "top1_success_positive": 0.5617670054730258,
+        "negative_false_selection_rate": 0.9909278350515464,
+        "preferred_proposal_image_recall": 0.7167709147771697,
+        "oracle_preferred_instance_recall": 0.5452733485193622,
+        "oracle_reference_diff_ap50": 0.25171181178214785,
+        "oracle_reference_diff_ap_coco": 0.20578316399759966,
+        "oracle_ceiling_gap_ap50": 0.25171181178214785,
+        "oracle_ceiling_gap_ap_coco": 0.20578316399759966,
+        "selection_ceiling_gap_top1_positive": 0.15500390930414387,
+        "per_task_ap50": {
+          "1": 0.3028330491102012,
+          "2": 0.30068793565240326,
+          "3": 0.35176426397162447,
+          "4": 0.353321543419004,
+          "5": 0.3998184100533212,
+          "6": 0.11312290117102732,
+          "7": 0.40989414356206766,
+          "8": 0.08615223141285366,
+          "9": 0.09716051593974614,
+          "10": 0.4347392370276756,
+          "11": 0.16264339242491843,
+          "12": 0.12042839397055623,
+          "13": 0.2869251439397958,
+          "14": 0.42353593430357006
+        }
+      },
+      "fit_sample_ledger": {
+        "retained_pairs": 20445,
+        "retained_positive_pairs": 20445,
+        "retained_negative_only_pairs": 0,
+        "dropped_negative_only_pairs": 19918
+      },
+      "timing": {
+        "cache_load_seconds": 26.727365,
+        "per_epoch_train_seconds": {
+          "1": 131.126692,
+          "2": 130.066168,
+          "3": 131.340928
+        },
+        "per_epoch_dev_eval_seconds": {
+          "1": 28.667597,
+          "2": 30.339475,
+          "3": 29.470827
+        },
+        "per_epoch_dev_gt_eval_seconds": {
+          "1": 29.965116,
+          "2": 29.229463,
+          "3": 30.23579
+        },
+        "total_train_seconds": 392.533788,
+        "total_dev_eval_seconds": 88.477899,
+        "oracle_eval_seconds": 0.007914,
+        "oracle_eval_reused": true,
+        "export_seconds": 3.486765,
+        "total_wall_clock_seconds": 600.907458
+      },
+      "storage_usage": {
+        "checkpoints_bytes": 41147616,
+        "predictions_bytes": 39296604,
+        "eval_artifacts_bytes": 117971,
+        "manifest_bytes": 16000,
+        "total_output_bytes": 80578191,
+        "referenced_cache_bytes": 753750186,
+        "referenced_cache_breakdown": {
+          "fit_gt_cache_bytes": 502101093,
+          "dev_yolo_cache_bytes": 19164734,
+          "dev_det_feature_cache_bytes": 105063970,
+          "dev_gt_cache_bytes": 127420389,
+          "total_referenced_cache_bytes": 753750186
+        }
+      }
+    },
+    "variant_b_s1_film_retain_neg": {
+      "config_name": "variant_b_s1_film_retain_neg",
+      "run_dir": "/kaggle/working/baseline_3epoch/variant_b_s1_film_retain_neg",
+      "manifest_path": "/kaggle/working/baseline_3epoch/variant_b_s1_film_retain_neg/baseline_run_manifest.json",
+      "head_id": "film_legacy",
+      "variant_kind": "experimental_variant",
+      "retain_negative_pairs": true,
+      "internal_confidence": true,
+      "external_confidence": true,
+      "loss_type": "bce",
+      "score_semantics": "prob_sigmoid_in_head",
+      "training_population": "positive_and_negative_fit_pairs",
+      "selected_epoch": 3,
+      "best_checkpoint_sha256": "7de6fb62390eb11e1ac4f4ff9fa0504ac95dad6e5293db0a38f67c5e6442c83e",
+      "metrics": {
+        "macro_ap50": 0.3299175463991051,
+        "macro_ap_coco": 0.23621874410710983,
+        "conditional_selection_accuracy": 0.7698391055358603,
+        "top1_success_positive": 0.5517982799061767,
+        "negative_false_selection_rate": 0.9909278350515464,
+        "preferred_proposal_image_recall": 0.7167709147771697,
+        "oracle_preferred_instance_recall": 0.5452733485193622,
+        "oracle_reference_diff_ap50": 0.19629620080866883,
+        "oracle_reference_diff_ap_coco": 0.16112588721003232,
+        "oracle_ceiling_gap_ap50": 0.19629620080866883,
+        "oracle_ceiling_gap_ap_coco": 0.16112588721003232,
+        "selection_ceiling_gap_top1_positive": 0.164972634870993,
+        "per_task_ap50": {
+          "1": 0.33880928328844523,
+          "2": 0.32163331460573374,
+          "3": 0.42691813653136484,
+          "4": 0.4052915985327843,
+          "5": 0.4593741220104209,
+          "6": 0.15404972829225683,
+          "7": 0.4631547871378792,
+          "8": 0.17826791102150685,
+          "9": 0.1564021463984119,
+          "10": 0.5091402065609792,
+          "11": 0.19371536328195108,
+          "12": 0.18822591249365947,
+          "13": 0.3581867460353892,
+          "14": 0.4656763933966885
+        }
+      },
+      "fit_sample_ledger": {
+        "retained_pairs": 40363,
+        "retained_positive_pairs": 20445,
+        "retained_negative_only_pairs": 19918,
+        "dropped_negative_only_pairs": 0
+      },
+      "timing": {
+        "cache_load_seconds": 29.177849,
+        "per_epoch_train_seconds": {
+          "1": 223.303353,
+          "2": 222.883368,
+          "3": 221.576509
+        },
+        "per_epoch_dev_eval_seconds": {
+          "1": 26.273492,
+          "2": 26.909596,
+          "3": 26.340895
+        },
+        "per_epoch_dev_gt_eval_seconds": {
+          "1": 27.202627,
+          "2": 26.312908,
+          "3": 26.21393
+        },
+        "total_train_seconds": 667.76323,
+        "total_dev_eval_seconds": 79.523983,
+        "oracle_eval_seconds": 0.008689,
+        "oracle_eval_reused": true,
+        "export_seconds": 4.601753,
+        "total_wall_clock_seconds": 860.987773
+      },
+      "storage_usage": {
+        "checkpoints_bytes": 33269568,
+        "predictions_bytes": 39233798,
+        "eval_artifacts_bytes": 118073,
+        "manifest_bytes": 16191,
+        "total_output_bytes": 72637630,
+        "referenced_cache_bytes": 753750186,
+        "referenced_cache_breakdown": {
+          "fit_gt_cache_bytes": 502101093,
+          "dev_yolo_cache_bytes": 19164734,
+          "dev_det_feature_cache_bytes": 105063970,
+          "dev_gt_cache_bytes": 127420389,
+          "total_referenced_cache_bytes": 753750186
+        }
+      }
+    },
+    "variant_c_s1_film_ext_conf": {
+      "config_name": "variant_c_s1_film_ext_conf",
+      "run_dir": "/kaggle/working/baseline_3epoch/variant_c_s1_film_ext_conf",
+      "manifest_path": "/kaggle/working/baseline_3epoch/variant_c_s1_film_ext_conf/baseline_run_manifest.json",
+      "head_id": "film_ext_conf",
+      "variant_kind": "experimental_variant",
+      "retain_negative_pairs": true,
+      "internal_confidence": false,
+      "external_confidence": true,
+      "loss_type": "bce_with_logits",
+      "score_semantics": "logits_bce_with_logits",
+      "training_population": "positive_and_negative_fit_pairs",
+      "selected_epoch": 3,
+      "best_checkpoint_sha256": "1fa13c852e08949a417a430c9fbf9aa156e452b7f37e5fb47065e0f737a31348",
+      "metrics": {
+        "macro_ap50": 0.33464263584919907,
+        "macro_ap_coco": 0.2384806389861937,
+        "conditional_selection_accuracy": 0.7905644941368967,
+        "top1_success_positive": 0.5666536356528538,
+        "negative_false_selection_rate": 0.9909278350515464,
+        "preferred_proposal_image_recall": 0.7167709147771697,
+        "oracle_preferred_instance_recall": 0.5452733485193622,
+        "oracle_reference_diff_ap50": 0.19157111135857485,
+        "oracle_reference_diff_ap_coco": 0.15886399233094844,
+        "oracle_ceiling_gap_ap50": 0.19157111135857485,
+        "oracle_ceiling_gap_ap_coco": 0.15886399233094844,
+        "selection_ceiling_gap_top1_positive": 0.15011727912431594,
+        "per_task_ap50": {
+          "1": 0.3506935814162205,
+          "2": 0.3259988111636337,
+          "3": 0.4352787166977497,
+          "4": 0.41092157857691936,
+          "5": 0.45980803975749746,
+          "6": 0.1603438856210078,
+          "7": 0.4694572318458743,
+          "8": 0.18504947142543435,
+          "9": 0.16459759163111026,
+          "10": 0.5062180062234901,
+          "11": 0.19358455536547228,
+          "12": 0.19743882735110144,
+          "13": 0.35880627184577923,
+          "14": 0.4668003329674961
+        }
+      },
+      "fit_sample_ledger": {
+        "retained_pairs": 40363,
+        "retained_positive_pairs": 20445,
+        "retained_negative_only_pairs": 19918,
+        "dropped_negative_only_pairs": 0
+      },
+      "timing": {
+        "cache_load_seconds": 28.568909,
+        "per_epoch_train_seconds": {
+          "1": 217.995134,
+          "2": 220.62412,
+          "3": 220.357078
+        },
+        "per_epoch_dev_eval_seconds": {
+          "1": 25.7006,
+          "2": 25.50002,
+          "3": 26.510126
+        },
+        "per_epoch_dev_gt_eval_seconds": {
+          "1": 26.623528,
+          "2": 27.19214,
+          "3": 26.256357
+        },
+        "total_train_seconds": 658.976332,
+        "total_dev_eval_seconds": 77.710746,
+        "oracle_eval_seconds": 0.006844,
+        "oracle_eval_reused": true,
+        "export_seconds": 4.606781,
+        "total_wall_clock_seconds": 850.127933
+      },
+      "storage_usage": {
+        "checkpoints_bytes": 33269376,
+        "predictions_bytes": 39318662,
+        "eval_artifacts_bytes": 118070,
+        "manifest_bytes": 16179,
+        "total_output_bytes": 72722287,
+        "referenced_cache_bytes": 753750186,
+        "referenced_cache_breakdown": {
+          "fit_gt_cache_bytes": 502101093,
+          "dev_yolo_cache_bytes": 19164734,
+          "dev_det_feature_cache_bytes": 105063970,
+          "dev_gt_cache_bytes": 127420389,
+          "total_referenced_cache_bytes": 753750186
+        }
+      }
+    }
+  },
+  "pairwise_comparisons": [
+    {
+      "pair_id": "legacy_s1_film__vs__legacy_s1_ggnn",
+      "run_a": "legacy_s1_film",
+      "run_b": "legacy_s1_ggnn",
+      "run_a_training_population": "positive_only_fit_pairs",
+      "run_b_training_population": "positive_only_fit_pairs",
+      "comparison_type": "matched_population_architecture",
+      "changes_training_population": false,
+      "shared_training_population": "positive_only_fit_pairs",
+      "factor_changed": "head_architecture",
+      "factors_changed": [
+        "head_architecture"
+      ],
+      "architecture_attribution_valid": true,
+      "architecture_only_attribution_valid": true,
+      "confounded_if_attributed_to_architecture_alone": false,
+      "explanation": "Both runs share identical training population (positive_only_fit_pairs), confidence handling, and loss; isolates scoring head architecture (film_legacy vs ggnn_legacy).",
+      "warning": null,
+      "deltas_b_minus_a": {
+        "macro_ap50": -0.03409664471749613,
+        "macro_ap_coco": -0.030380130787932585,
+        "conditional_selection_accuracy": 0.01690755385874021,
+        "top1_success_positive": 0.012118842845973421,
+        "negative_false_selection_rate": 0.0,
+        "oracle_reference_diff_ap50": 0.03409664471749613,
+        "oracle_ceiling_gap_ap50": 0.03409664471749613,
+        "per_task_ap50": {
+          "1": -0.030667574312659374,
+          "2": -0.012843263390611592,
+          "3": -0.03568357059659355,
+          "4": -0.025056848670451826,
+          "5": -0.04571047099135661,
+          "6": -0.014152966725383173,
+          "7": -0.020332598888436193,
+          "8": -0.09321987230716847,
+          "9": -0.04235390906572328,
+          "10": -0.028350615183760808,
+          "11": -0.0142329528010893,
+          "12": -0.04309116837252343,
+          "13": -0.053966426014906366,
+          "14": -0.017690788724281425
+        }
+      },
+      "oracle_diagnostic_reference": {
+        "oracle_macro_ap50": 0.5262137472077739,
+        "run_a_oracle_minus_model_ap50": 0.21761516706465173,
+        "run_b_oracle_minus_model_ap50": 0.25171181178214785,
+        "is_proven_mathematical_ap_upper_bound": false,
+        "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping).",
+        "selection_ceiling": {
+          "preferred_proposal_image_recall": 0.7167709147771697,
+          "oracle_top1_success_positive": 0.7167709147771697,
+          "run_a_gap_top1_positive": 0.1671227521501173,
+          "run_b_gap_top1_positive": 0.15500390930414387,
+          "note": "For the fixed detector proposal set, preferred_proposal_image_recall / oracle top1_success_positive (conditional_selection_accuracy == 1.0) provides the relevant top-1 selection ceiling."
+        }
+      },
+      "oracle_ceiling": {
+        "oracle_macro_ap50": 0.5262137472077739,
+        "run_a_gap_ap50": 0.21761516706465173,
+        "run_b_gap_ap50": 0.25171181178214785,
+        "is_proven_mathematical_ap_upper_bound": false,
+        "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping)."
+      }
+    },
+    {
+      "pair_id": "legacy_s1_film__vs__variant_b_s1_film_retain_neg",
+      "run_a": "legacy_s1_film",
+      "run_b": "variant_b_s1_film_retain_neg",
+      "run_a_training_population": "positive_only_fit_pairs",
+      "run_b_training_population": "positive_and_negative_fit_pairs",
+      "comparison_type": "single_factor_negative_retention",
+      "changes_training_population": true,
+      "shared_training_population": null,
+      "factor_changed": "retain_negative_pairs",
+      "factors_changed": [
+        "retain_negative_pairs"
+      ],
+      "architecture_attribution_valid": false,
+      "architecture_only_attribution_valid": false,
+      "confounded_if_attributed_to_architecture_alone": true,
+      "explanation": "Single-factor negative-pair retention comparison on identical FILM architecture (film_legacy): training population changed from positive_only_fit_pairs to positive_and_negative_fit_pairs. Metric deltas reflect training-population change (retain_negative_pairs), not architecture.",
+      "warning": "Training population changed (positive_only_fit_pairs -> positive_and_negative_fit_pairs) via retain_negative_pairs; do NOT attribute performance differences to architecture.",
+      "deltas_b_minus_a": {
+        "macro_ap50": 0.021318966255982896,
+        "macro_ap_coco": 0.014277145999634755,
+        "conditional_selection_accuracy": 0.0029997272975184064,
+        "top1_success_positive": 0.002150117279124286,
+        "negative_false_selection_rate": 0.0,
+        "oracle_reference_diff_ap50": -0.021318966255982896,
+        "oracle_ceiling_gap_ap50": -0.021318966255982896,
+        "per_task_ap50": {
+          "1": 0.005308659865584653,
+          "2": 0.008102115562718892,
+          "3": 0.039470301963146825,
+          "4": 0.026913206443328452,
+          "5": 0.013845240965743077,
+          "6": 0.02677386039584634,
+          "7": 0.03292804468737537,
+          "8": -0.0011041926985152772,
+          "9": 0.01688772139294248,
+          "10": 0.046050354349542855,
+          "11": 0.016839018055943344,
+          "12": 0.024706350150579814,
+          "13": 0.017295176080687036,
+          "14": 0.024449670368836995
+        }
+      },
+      "oracle_diagnostic_reference": {
+        "oracle_macro_ap50": 0.5262137472077739,
+        "run_a_oracle_minus_model_ap50": 0.21761516706465173,
+        "run_b_oracle_minus_model_ap50": 0.19629620080866883,
+        "is_proven_mathematical_ap_upper_bound": false,
+        "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping).",
+        "selection_ceiling": {
+          "preferred_proposal_image_recall": 0.7167709147771697,
+          "oracle_top1_success_positive": 0.7167709147771697,
+          "run_a_gap_top1_positive": 0.1671227521501173,
+          "run_b_gap_top1_positive": 0.164972634870993,
+          "note": "For the fixed detector proposal set, preferred_proposal_image_recall / oracle top1_success_positive (conditional_selection_accuracy == 1.0) provides the relevant top-1 selection ceiling."
+        }
+      },
+      "oracle_ceiling": {
+        "oracle_macro_ap50": 0.5262137472077739,
+        "run_a_gap_ap50": 0.21761516706465173,
+        "run_b_gap_ap50": 0.19629620080866883,
+        "is_proven_mathematical_ap_upper_bound": false,
+        "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping)."
+      }
+    },
+    {
+      "pair_id": "legacy_s1_film__vs__variant_c_s1_film_ext_conf",
+      "run_a": "legacy_s1_film",
+      "run_b": "variant_c_s1_film_ext_conf",
+      "run_a_training_population": "positive_only_fit_pairs",
+      "run_b_training_population": "positive_and_negative_fit_pairs",
+      "comparison_type": "cross_population_confounded",
+      "changes_training_population": true,
+      "shared_training_population": null,
+      "factor_changed": null,
+      "factors_changed": [
+        "retain_negative_pairs",
+        "internal_confidence"
+      ],
+      "architecture_attribution_valid": false,
+      "architecture_only_attribution_valid": false,
+      "confounded_if_attributed_to_architecture_alone": true,
+      "explanation": "Cross-population comparison (positive_only_fit_pairs vs positive_and_negative_fit_pairs) that simultaneously changes multiple experimental factors (retain_negative_pairs, internal_confidence).",
+      "warning": "CONFOUNDED CROSS-POPULATION COMPARISON: training population differs (positive_only_fit_pairs vs positive_and_negative_fit_pairs) alongside retain_negative_pairs, internal_confidence; attributing metric deltas to architecture alone is INVALID.",
+      "deltas_b_minus_a": {
+        "macro_ap50": 0.026044055706076874,
+        "macro_ap_coco": 0.01653904087871863,
+        "conditional_selection_accuracy": 0.02372511589855475,
+        "top1_success_positive": 0.017005473025801354,
+        "negative_false_selection_rate": 0.0,
+        "oracle_reference_diff_ap50": -0.026044055706076874,
+        "oracle_ceiling_gap_ap50": -0.026044055706076874,
+        "per_task_ap50": {
+          "1": 0.017192957993359903,
+          "2": 0.012467612120618865,
+          "3": 0.04783088212953168,
+          "4": 0.032543186487463516,
+          "5": 0.01427915871281965,
+          "6": 0.033068017724597304,
+          "7": 0.03923048939537044,
+          "8": 0.005677367705412217,
+          "9": 0.025083166625640835,
+          "10": 0.04312815401205372,
+          "11": 0.016708210139464552,
+          "12": 0.03391926500802178,
+          "13": 0.01791470189107708,
+          "14": 0.025573609939644637
+        }
+      },
+      "oracle_diagnostic_reference": {
+        "oracle_macro_ap50": 0.5262137472077739,
+        "run_a_oracle_minus_model_ap50": 0.21761516706465173,
+        "run_b_oracle_minus_model_ap50": 0.19157111135857485,
+        "is_proven_mathematical_ap_upper_bound": false,
+        "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping).",
+        "selection_ceiling": {
+          "preferred_proposal_image_recall": 0.7167709147771697,
+          "oracle_top1_success_positive": 0.7167709147771697,
+          "run_a_gap_top1_positive": 0.1671227521501173,
+          "run_b_gap_top1_positive": 0.15011727912431594,
+          "note": "For the fixed detector proposal set, preferred_proposal_image_recall / oracle top1_success_positive (conditional_selection_accuracy == 1.0) provides the relevant top-1 selection ceiling."
+        }
+      },
+      "oracle_ceiling": {
+        "oracle_macro_ap50": 0.5262137472077739,
+        "run_a_gap_ap50": 0.21761516706465173,
+        "run_b_gap_ap50": 0.19157111135857485,
+        "is_proven_mathematical_ap_upper_bound": false,
+        "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping)."
+      }
+    },
+    {
+      "pair_id": "legacy_s1_ggnn__vs__variant_b_s1_film_retain_neg",
+      "run_a": "legacy_s1_ggnn",
+      "run_b": "variant_b_s1_film_retain_neg",
+      "run_a_training_population": "positive_only_fit_pairs",
+      "run_b_training_population": "positive_and_negative_fit_pairs",
+      "comparison_type": "cross_population_confounded",
+      "changes_training_population": true,
+      "shared_training_population": null,
+      "factor_changed": null,
+      "factors_changed": [
+        "head_architecture",
+        "retain_negative_pairs"
+      ],
+      "architecture_attribution_valid": false,
+      "architecture_only_attribution_valid": false,
+      "confounded_if_attributed_to_architecture_alone": true,
+      "explanation": "Cross-population comparison (positive_only_fit_pairs vs positive_and_negative_fit_pairs) that simultaneously changes multiple experimental factors (head_architecture, retain_negative_pairs).",
+      "warning": "CONFOUNDED CROSS-POPULATION COMPARISON: training population differs (positive_only_fit_pairs vs positive_and_negative_fit_pairs) alongside head_architecture, retain_negative_pairs; attributing metric deltas to architecture alone is INVALID.",
+      "deltas_b_minus_a": {
+        "macro_ap50": 0.055415610973479024,
+        "macro_ap_coco": 0.04465727678756734,
+        "conditional_selection_accuracy": -0.013907826561221803,
+        "top1_success_positive": -0.009968725566849135,
+        "negative_false_selection_rate": 0.0,
+        "oracle_reference_diff_ap50": -0.055415610973479024,
+        "oracle_ceiling_gap_ap50": -0.055415610973479024,
+        "per_task_ap50": {
+          "1": 0.035976234178244026,
+          "2": 0.020945378953330485,
+          "3": 0.07515387255974038,
+          "4": 0.05197005511378028,
+          "5": 0.05955571195709969,
+          "6": 0.04092682712122951,
+          "7": 0.05326064357581156,
+          "8": 0.09211567960865319,
+          "9": 0.05924163045866576,
+          "10": 0.07440096953330366,
+          "11": 0.031071970857032644,
+          "12": 0.06779751852310324,
+          "13": 0.0712616020955934,
+          "14": 0.04214045909311842
+        }
+      },
+      "oracle_diagnostic_reference": {
+        "oracle_macro_ap50": 0.5262137472077739,
+        "run_a_oracle_minus_model_ap50": 0.25171181178214785,
+        "run_b_oracle_minus_model_ap50": 0.19629620080866883,
+        "is_proven_mathematical_ap_upper_bound": false,
+        "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping).",
+        "selection_ceiling": {
+          "preferred_proposal_image_recall": 0.7167709147771697,
+          "oracle_top1_success_positive": 0.7167709147771697,
+          "run_a_gap_top1_positive": 0.15500390930414387,
+          "run_b_gap_top1_positive": 0.164972634870993,
+          "note": "For the fixed detector proposal set, preferred_proposal_image_recall / oracle top1_success_positive (conditional_selection_accuracy == 1.0) provides the relevant top-1 selection ceiling."
+        }
+      },
+      "oracle_ceiling": {
+        "oracle_macro_ap50": 0.5262137472077739,
+        "run_a_gap_ap50": 0.25171181178214785,
+        "run_b_gap_ap50": 0.19629620080866883,
+        "is_proven_mathematical_ap_upper_bound": false,
+        "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping)."
+      }
+    },
+    {
+      "pair_id": "legacy_s1_ggnn__vs__variant_c_s1_film_ext_conf",
+      "run_a": "legacy_s1_ggnn",
+      "run_b": "variant_c_s1_film_ext_conf",
+      "run_a_training_population": "positive_only_fit_pairs",
+      "run_b_training_population": "positive_and_negative_fit_pairs",
+      "comparison_type": "cross_population_confounded",
+      "changes_training_population": true,
+      "shared_training_population": null,
+      "factor_changed": null,
+      "factors_changed": [
+        "head_architecture",
+        "retain_negative_pairs",
+        "internal_confidence"
+      ],
+      "architecture_attribution_valid": false,
+      "architecture_only_attribution_valid": false,
+      "confounded_if_attributed_to_architecture_alone": true,
+      "explanation": "Cross-population comparison (positive_only_fit_pairs vs positive_and_negative_fit_pairs) that simultaneously changes multiple experimental factors (head_architecture, retain_negative_pairs, internal_confidence).",
+      "warning": "CONFOUNDED CROSS-POPULATION COMPARISON: training population differs (positive_only_fit_pairs vs positive_and_negative_fit_pairs) alongside head_architecture, retain_negative_pairs, internal_confidence; attributing metric deltas to architecture alone is INVALID.",
+      "deltas_b_minus_a": {
+        "macro_ap50": 0.060140700423573,
+        "macro_ap_coco": 0.046919171666651216,
+        "conditional_selection_accuracy": 0.00681756203981454,
+        "top1_success_positive": 0.004886630179827933,
+        "negative_false_selection_rate": 0.0,
+        "oracle_reference_diff_ap50": -0.060140700423573,
+        "oracle_ceiling_gap_ap50": -0.060140700423573,
+        "per_task_ap50": {
+          "1": 0.04786053230601928,
+          "2": 0.025310875511230457,
+          "3": 0.08351445272612523,
+          "4": 0.05760003515791534,
+          "5": 0.05998962970417626,
+          "6": 0.04722098444998048,
+          "7": 0.05956308828380663,
+          "8": 0.09889724001258068,
+          "9": 0.06743707569136412,
+          "10": 0.07147876919581453,
+          "11": 0.03094116294055385,
+          "12": 0.07701043338054521,
+          "13": 0.07188112790598344,
+          "14": 0.04326439866392606
+        }
+      },
+      "oracle_diagnostic_reference": {
+        "oracle_macro_ap50": 0.5262137472077739,
+        "run_a_oracle_minus_model_ap50": 0.25171181178214785,
+        "run_b_oracle_minus_model_ap50": 0.19157111135857485,
+        "is_proven_mathematical_ap_upper_bound": false,
+        "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping).",
+        "selection_ceiling": {
+          "preferred_proposal_image_recall": 0.7167709147771697,
+          "oracle_top1_success_positive": 0.7167709147771697,
+          "run_a_gap_top1_positive": 0.15500390930414387,
+          "run_b_gap_top1_positive": 0.15011727912431594,
+          "note": "For the fixed detector proposal set, preferred_proposal_image_recall / oracle top1_success_positive (conditional_selection_accuracy == 1.0) provides the relevant top-1 selection ceiling."
+        }
+      },
+      "oracle_ceiling": {
+        "oracle_macro_ap50": 0.5262137472077739,
+        "run_a_gap_ap50": 0.25171181178214785,
+        "run_b_gap_ap50": 0.19157111135857485,
+        "is_proven_mathematical_ap_upper_bound": false,
+        "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping)."
+      }
+    },
+    {
+      "pair_id": "variant_b_s1_film_retain_neg__vs__variant_c_s1_film_ext_conf",
+      "run_a": "variant_b_s1_film_retain_neg",
+      "run_b": "variant_c_s1_film_ext_conf",
+      "run_a_training_population": "positive_and_negative_fit_pairs",
+      "run_b_training_population": "positive_and_negative_fit_pairs",
+      "comparison_type": "single_factor_external_confidence",
+      "changes_training_population": false,
+      "shared_training_population": "positive_and_negative_fit_pairs",
+      "factor_changed": "internal_confidence",
+      "factors_changed": [
+        "internal_confidence"
+      ],
+      "architecture_attribution_valid": false,
+      "architecture_only_attribution_valid": false,
+      "confounded_if_attributed_to_architecture_alone": false,
+      "explanation": "Same FILM architecture and shared training population (positive_and_negative_fit_pairs); isolates removal of internal detector confidence modulation (external-only detector confidence scaling at inference; Sigmoid+BCE vs logits+BCEWithLogits is mathematically equivalent per D4).",
+      "warning": null,
+      "deltas_b_minus_a": {
+        "macro_ap50": 0.004725089450093978,
+        "macro_ap_coco": 0.0022618948790838755,
+        "conditional_selection_accuracy": 0.020725388601036343,
+        "top1_success_positive": 0.014855355746677068,
+        "negative_false_selection_rate": 0.0,
+        "oracle_reference_diff_ap50": -0.004725089450093978,
+        "oracle_ceiling_gap_ap50": -0.004725089450093978,
+        "per_task_ap50": {
+          "1": 0.01188429812777525,
+          "2": 0.004365496557899973,
+          "3": 0.008360580166384857,
+          "4": 0.005629980044135063,
+          "5": 0.00043391774707657316,
+          "6": 0.0062941573287509656,
+          "7": 0.00630244470799507,
+          "8": 0.006781560403927495,
+          "9": 0.008195445232698356,
+          "10": -0.0029222003374891337,
+          "11": -0.0001308079164787923,
+          "12": 0.009212914857441967,
+          "13": 0.0006195258103900425,
+          "14": 0.0011239395708076416
+        }
+      },
+      "oracle_diagnostic_reference": {
+        "oracle_macro_ap50": 0.5262137472077739,
+        "run_a_oracle_minus_model_ap50": 0.19629620080866883,
+        "run_b_oracle_minus_model_ap50": 0.19157111135857485,
+        "is_proven_mathematical_ap_upper_bound": false,
+        "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping).",
+        "selection_ceiling": {
+          "preferred_proposal_image_recall": 0.7167709147771697,
+          "oracle_top1_success_positive": 0.7167709147771697,
+          "run_a_gap_top1_positive": 0.164972634870993,
+          "run_b_gap_top1_positive": 0.15011727912431594,
+          "note": "For the fixed detector proposal set, preferred_proposal_image_recall / oracle top1_success_positive (conditional_selection_accuracy == 1.0) provides the relevant top-1 selection ceiling."
+        }
+      },
+      "oracle_ceiling": {
+        "oracle_macro_ap50": 0.5262137472077739,
+        "run_a_gap_ap50": 0.19629620080866883,
+        "run_b_gap_ap50": 0.19157111135857485,
+        "is_proven_mathematical_ap_upper_bound": false,
+        "oracle_ap_interpretation": "Max-IoU oracle COCO AP is a diagnostic reference (NOT a proven mathematical AP upper bound, because COCO AP depends on global cross-image score ranking and precision-recall curve shaping)."
+      }
+    }
+  ],
+  "timing_summary": {
+    "per_run_wall_clock_seconds": {
+      "legacy_s1_film": 564.879791,
+      "legacy_s1_ggnn": 600.907458,
+      "variant_b_s1_film_retain_neg": 860.987773,
+      "variant_c_s1_film_ext_conf": 850.127933
+    },
+    "total_wall_clock_seconds": 2876.902955
+  },
+  "storage_summary": {
+    "per_run_output_bytes": {
+      "legacy_s1_film": 72618120,
+      "legacy_s1_ggnn": 80578191,
+      "variant_b_s1_film_retain_neg": 72637630,
+      "variant_c_s1_film_ext_conf": 72722287
+    },
+    "total_runs_output_bytes": 298556228,
+    "referenced_cache_bytes": 753750186
+  },
+  "git": {
+    "available": true,
+    "source": "bundle_provenance",
+    "git_repo_present": false,
+    "repo_root": "/kaggle/input/datasets/dpheshanranasinghe/coco-tasks-repro-code/coco_tasks_repro_b16ac6f",
+    "commit_sha": "b16ac6fc887016cd2fe5ba8100cfe2144817b442",
+    "branch": "repro/foundation-2026-12-25",
+    "is_dirty": false,
+    "status_short": [],
+    "bundle_provenance_sha256": "cb0c2400382bd2de34def84ef523cf0c6c5443d5cfcec71eab1510c62d0772be",
+    "bundle_created_utc": "2026-12-26T00:04:53.934627+00:00"
+  },
+  "environment": {
+    "python_version": "3.13.16",
+    "python_implementation": "CPython",
+    "platform": "Linux-6.18.67+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "packages": {
+      "torch": "2.11.0+cu130",
+      "torchvision": "0.26.0+cu130",
+      "numpy": "2.1.1",
+      "PIL": "13.0.0",
+      "open_clip": "4.3.0",
+      "ultralytics": "8.3.100",
+      "pycocotools": "2.0.11",
+      "onnxruntime": "not_installed",
+      "scipy": "1.16.3",
+      "sklearn": "1.6.1"
+    },
+    "hardware": {
+      "cpu_count": 4,
+      "cuda_available": true,
+      "gpu_count": 2,
+      "gpu_names": [
+        "Tesla T4",
+        "Tesla T4"
+      ],
+      "cuda_version": "13.0"
+    }
+  }
+}
